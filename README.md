@@ -97,6 +97,25 @@ VNPAY_TMN_CODE=
 VNPAY_HASH_SECRET=
 VNPAY_LOCALE=vn
 VNPAY_BANK_CODE=
+
+# AI Chatbot (Ollama)
+OLLAMA_BASE_URL=http://localhost:11434
+OLLAMA_MODEL=llama3
+OLLAMA_INTENT_MODEL=llama3
+OLLAMA_RESPONSE_MODEL=llama3
+OLLAMA_INTENT_TIMEOUT_SECONDS=12
+OLLAMA_RESPONSE_TIMEOUT_SECONDS=30
+OLLAMA_KEEP_ALIVE=10m
+OLLAMA_INTENT_NUM_PREDICT=96
+OLLAMA_RESPONSE_NUM_PREDICT=180
+OLLAMA_INTENT_NUM_CTX=1024
+OLLAMA_RESPONSE_NUM_CTX=2048
+CHATBOT_USE_LLM_INTENT=True
+CHATBOT_USE_LLM_RESPONSE=True
+CHATBOT_LLM_MAX_INPUT_CHARS=360
+CHATBOT_LLM_MAX_SHOWTIMES=5
+CHATBOT_LLM_FALLBACK_MIN_MESSAGE_CHARS=16
+CHATBOT_LLM_COOLDOWN_SECONDS=30
 ```
 
 Lưu ý:
@@ -163,6 +182,15 @@ python manage.py runserver
 ```
 
 Truy cập: http://127.0.0.1:8000
+
+### Tối ưu chatbot LLM (giảm chậm, tăng chất lượng)
+
+- Dùng model nhẹ hơn cho intent để giảm 1 bước phân tích: ví dụ `OLLAMA_INTENT_MODEL=llama3.2:3b`.
+- Giữ model nóng bằng `OLLAMA_KEEP_ALIVE=10m` để tránh lần gọi đầu bị chậm do load model.
+- Tránh timeout dài: `OLLAMA_INTENT_TIMEOUT_SECONDS=12`, `OLLAMA_RESPONSE_TIMEOUT_SECONDS=30`.
+- Giới hạn output token để model không trả lời quá dài: `OLLAMA_RESPONSE_NUM_PREDICT=180`.
+- Bật cooldown: `CHATBOT_LLM_COOLDOWN_SECONDS=30` để tránh request nào cũng bị timeout khi Ollama đang lỗi/chưa warm-up.
+- Nếu máy yếu CPU/RAM, ưu tiên model 3B-4B cho response trước, sau đó tăng dần khi cần chất lượng cao hơn.
 
 ## 5) Management commands hữu ích
 
@@ -272,6 +300,12 @@ Nếu thành công, bạn có thể:
 - vào trang chủ để xem phim và lịch chiếu
 - thử đặt vé end-to-end
 - đăng nhập tài khoản staff/admin để vào dashboard
+
+Regression test cho intent chatbot (27 câu tiếng Việt phổ biến):
+
+```bash
+python manage.py test ai_chatbot.tests.test_intent_regression -v 2
+```
 
 ## 10) Gợi ý phát triển tiếp
 

@@ -82,6 +82,13 @@ class ChatService:
                 if movie_ids:
                     for matched_movie in Movie.objects.filter(id__in=movie_ids, is_active=True)[:5]:
                         movies.append(self.catalog_service.to_movie_card(matched_movie))
+            if not showtimes and movie is None:
+                movies = self.recommendation_service.recommend(
+                    entities=entities,
+                    message=message,
+                    limit=5,
+                    user_profile=user_profile,
+                )
             if showtimes:
                 actions.append({'type': 'book', 'label': 'Dat ve nhanh', 'url': showtimes[0]['booking_url']})
             else:
@@ -141,7 +148,20 @@ class ChatService:
             'booking_message': booking_message,
             'profile_note': profile_note,
         }
-        reply = self.response_service.build_reply(intent=intent, message=message, payload=payload_for_reply)
+        allow_llm_response = not (
+            intent == 'fallback'
+            and bool(self.intent_service.last_llm_error)
+            and not movies
+            and not showtimes
+            and not actions
+        )
+        reply = self.response_service.build_reply(
+            intent=intent,
+            message=message,
+            payload=payload_for_reply,
+            history=history,
+            allow_llm=allow_llm_response,
+        )
 
         llm_debug: dict = {}
         if CHATBOT_DEBUG_LLM_ERRORS:
@@ -177,8 +197,14 @@ class ChatService:
         normalized = normalized.replace('đ', 'd')
         generic_patterns = [
             'hom nay co phim gi',
+            'hom nay co phim gi dang chieu',
+            'co phim gi dang chieu',
+            'phim gi dang chieu',
+            'dang chieu phim gi',
             'dang co nhung phim nao',
             'phim nao dang chieu',
             'lich chieu hom nay',
+            'lich phim hom nay',
+            'co suat nao',
         ]
         return any(pattern in normalized for pattern in generic_patterns)
