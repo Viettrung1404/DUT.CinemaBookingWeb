@@ -1,0 +1,85 @@
+<div id="movie-showtimes-section">
+    <h2 class="text-xl font-bold text-white mb-5">🗓 Lịch chiếu</h2>
+    <div class="bg-gray-900 border border-gray-800 rounded-2xl p-5 mb-6">
+        <form method="get" action="{{ request.path }}" class="grid grid-cols-1 md:grid-cols-4 gap-4"
+            data-showtime-filter-form>
+            <div>
+                <label for="show-date"
+                    class="block text-xs font-semibold uppercase tracking-wider text-gray-400 mb-2">Ngày</label>
+                <select id="show-date" name="date" data-showtime-date
+                    class="w-full bg-gray-800 border border-gray-700 text-gray-100 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500/60 focus:border-amber-500/60">
+                    {% for d in date_options %}
+                    <option value="{{ d|date:'Y-m-d' }}" {% if d == selected_date %}selected{% endif %}>{{ d|date:"d/m/Y" }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div>
+                <label for="show-city"
+                    class="block text-xs font-semibold uppercase tracking-wider text-gray-400 mb-2">Thành phố</label>
+                <select id="show-city" name="city" data-showtime-city
+                    class="w-full bg-gray-800 border border-gray-700 text-gray-100 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500/60 focus:border-amber-500/60"
+                    {% if not city_options %}disabled{% endif %}>
+                    {% for city in city_options %}
+                    <option value="{{ city }}" {% if city == selected_city %}selected{% endif %}>{{ city }}</option>
+                    {% empty %}
+                    <option value="">Chưa có thành phố khả dụng</option>
+                    {% endfor %}
+                </select>
+            </div>
+            {% include 'cinema/partials/movie_cinema_select.html' %}
+            <div class="flex items-end">
+                <button type="submit"
+                    class="w-full bg-amber-500 hover:bg-amber-400 text-gray-900 font-bold text-sm rounded-lg px-4 py-2.5 transition">
+                    Lọc lịch chiếu
+                </button>
+            </div>
+        </form>
+    </div>
+
+    {% if showtimes %}
+    <div class="space-y-6">
+        <div class="bg-gray-900 border border-gray-800 rounded-2xl p-5">
+            <p class="font-semibold text-amber-400 mb-4 flex items-center gap-2">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                        d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                </svg>
+                {{ selected_date|date:"l, d/m/Y" }}
+                {% if selected_city %}— {{ selected_city }}{% endif %}
+                {% if selected_cinema_name %}— {{ selected_cinema_name }}{% endif %}
+            </p>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {% for st in showtimes %}
+                <div
+                    class="flex items-center justify-between bg-gray-800/60 border border-gray-700 rounded-xl p-4 hover:border-amber-500/50 transition group">
+                    <div>
+                        <p class="font-bold text-white text-lg group-hover:text-amber-400 transition">{{ st.start_time|date:"H:i" }}</p>
+                        <p class="text-xs text-gray-400 mt-0.5">{{ st.hall.cinema.name }} — {{ st.hall.name }}</p>
+                        {% if st.hall.screen_type %}
+                        <p class="text-xs text-amber-500/70">{{ st.hall.screen_type }}</p>
+                        {% endif %}
+                    </div>
+                    <div class="text-right">
+                        <p class="text-amber-400 font-bold text-sm">{{ st.base_price|floatformat:0 }}đ</p>
+                        {% if st.is_bookable %}
+                        <a href="{% url 'bookings:select_seats' st.id %}"
+                            class="mt-2 inline-block bg-amber-500 hover:bg-amber-400 text-gray-900 text-xs font-bold px-4 py-1.5 rounded-lg transition">
+                            Đặt vé
+                        </a>
+                        {% else %}
+                        <span
+                            class="mt-2 inline-block bg-gray-700 text-gray-500 text-xs font-bold px-4 py-1.5 rounded-lg cursor-not-allowed">Đã
+                            qua</span>
+                        {% endif %}
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+    {% else %}
+    <div class="bg-gray-900 border border-gray-800 rounded-2xl p-10 text-center">
+        <p class="text-gray-400">Không có lịch chiếu cho bộ lọc hiện tại.</p>
+    </div>
+    {% endif %}
+</div>

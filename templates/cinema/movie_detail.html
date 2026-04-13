@@ -1,0 +1,197 @@
+{% extends 'base.html' %}
+{% block title %}{{ movie.title }} — CinemaX{% endblock %}
+
+{% block content %}
+<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-10">
+        <!-- LEFT: Poster + Info -->
+        <div class="lg:col-span-1">
+            <div class="sticky top-20">
+                <div
+                    class="rounded-2xl overflow-hidden border border-gray-800 shadow-2xl aspect-[2/3] bg-gray-800 mb-6">
+                    {% if movie.poster %}
+                    <img src="{{ movie.poster.url }}" alt="{{ movie.title }}" class="w-full h-full object-cover" />
+                    {% else %}
+                    <div class="w-full h-full flex items-center justify-center text-6xl">🎬</div>
+                    {% endif %}
+                </div>
+
+                <div class="bg-gray-900 border border-gray-800 rounded-2xl p-5 space-y-3 text-sm">
+                    <div class="flex justify-between items-center">
+                        <span class="text-gray-400">Thể loại</span>
+                        <span class="text-white font-medium">{{ movie.genre }}</span>
+                    </div>
+                    <div class="flex justify-between items-center">
+                        <span class="text-gray-400">Thời lượng</span>
+                        <span class="text-white font-medium">{{ movie.duration_formatted }}</span>
+                    </div>
+                    <div class="flex justify-between items-center">
+                        <span class="text-gray-400">Phân loại</span>
+                        <span
+                            class="bg-amber-900/40 text-amber-300 border border-amber-700/50 px-2 py-0.5 rounded font-bold text-xs">
+                            {{ movie.get_rating_display }}
+                        </span>
+                    </div>
+                    {% if movie.director %}
+                    <div class="flex justify-between items-center">
+                        <span class="text-gray-400">Đạo diễn</span>
+                        <span class="text-white font-medium text-right">{{ movie.director }}</span>
+                    </div>
+                    {% endif %}
+                    <div class="flex justify-between items-center">
+                        <span class="text-gray-400">Ngôn ngữ</span>
+                        <span class="text-white font-medium">{{ movie.language }}</span>
+                    </div>
+                    <div class="flex justify-between items-center">
+                        <span class="text-gray-400">Khởi chiếu</span>
+                        <span class="text-white font-medium">{{ movie.release_date|date:"d/m/Y" }}</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- RIGHT: Details -->
+        <div class="lg:col-span-2 space-y-8">
+            <div>
+                {% if movie.status == 'NOW_SHOWING' %}
+                <span
+                    class="inline-flex items-center gap-1.5 bg-green-500/20 text-green-400 border border-green-500/30 text-xs font-semibold px-3 py-1 rounded-full mb-3">
+                    <span class="w-2 h-2 bg-green-400 rounded-full animate-pulse"></span> Đang chiếu
+                </span>
+                {% elif movie.status == 'COMING_SOON' %}
+                <span
+                    class="inline-flex items-center gap-1.5 bg-blue-500/20 text-blue-400 border border-blue-500/30 text-xs font-semibold px-3 py-1 rounded-full mb-3">
+                    🚀 Sắp chiếu
+                </span>
+                {% endif %}
+                <h1 class="text-4xl font-black text-white leading-tight mb-2">{{ movie.title }}</h1>
+                {% if movie.original_title %}
+                <p class="text-gray-400 text-lg italic">{{ movie.original_title }}</p>
+                {% endif %}
+            </div>
+
+            <div>
+                <h2 class="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-3">Nội dung phim</h2>
+                <p class="text-gray-300 leading-relaxed">{{ movie.description }}</p>
+            </div>
+
+            {% if movie.cast %}
+            <div>
+                <h2 class="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-3">Diễn viên</h2>
+                <p class="text-gray-300">{{ movie.cast }}</p>
+            </div>
+            {% endif %}
+
+            {% if movie.trailer_embed_id %}
+            <div>
+                <h2 class="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-3">Trailer</h2>
+                <a href="https://www.youtube.com/watch?v={{ movie.trailer_embed_id }}" target="_blank"
+                    rel="noopener noreferrer"
+                    class="group relative block aspect-video rounded-xl overflow-hidden border border-gray-800 shadow-2xl">
+                    {% if movie.backdrop %}
+                    <img src="{{ movie.backdrop.url }}" alt="{{ movie.title }} trailer"
+                        class="w-full h-full object-cover group-hover:scale-105 transition duration-300" />
+                    {% elif movie.poster %}
+                    <img src="{{ movie.poster.url }}" alt="{{ movie.title }} trailer"
+                        class="w-full h-full object-cover group-hover:scale-105 transition duration-300" />
+                    {% else %}
+                    <div class="w-full h-full bg-gray-800 flex items-center justify-center text-gray-300">Trailer trên
+                        YouTube</div>
+                    {% endif %}
+                    <div class="absolute inset-0 bg-gradient-to-t from-black/70 to-black/20"></div>
+                    <div class="absolute inset-0 flex items-center justify-center">
+                        <div
+                            class="w-16 h-16 rounded-full bg-red-600/90 text-white flex items-center justify-center group-hover:bg-red-500 transition">
+                            <svg class="w-8 h-8 ml-1" viewBox="0 0 24 24" fill="currentColor">
+                                <path d="M8 5v14l11-7z"></path>
+                            </svg>
+                        </div>
+                    </div>
+                </a>
+                <p class="mt-3 text-sm text-gray-400">Trailer sẽ mở trực tiếp trên YouTube để tránh lỗi trình phát
+                    nhúng.</p>
+            </div>
+            {% endif %}
+
+            <div>
+                {% include 'cinema/partials/movie_showtimes_section.html' %}
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    (() => {
+        const sectionId = 'movie-showtimes-section';
+        const cinemaWrapperId = 'cinema-select-wrapper';
+
+        const fetchPartial = async (url) => {
+            const response = await fetch(url, {
+                headers: {
+                    'X-Requested-With': 'XMLHttpRequest'
+                }
+            });
+            if (!response.ok) {
+                throw new Error('Failed to load partial');
+            }
+            return response.text();
+        };
+
+        const updateCinemaSelect = async (form) => {
+            const currentWrapper = document.getElementById(cinemaWrapperId);
+            if (!currentWrapper) return;
+
+            const params = new URLSearchParams(new FormData(form));
+            params.delete('cinema_id');
+            params.set('fragment', 'cinema-select');
+
+            currentWrapper.classList.add('opacity-60', 'pointer-events-none');
+            try {
+                const html = await fetchPartial(`${window.location.pathname}?${params.toString()}`);
+                currentWrapper.outerHTML = html;
+            } catch (error) {
+                currentWrapper.classList.remove('opacity-60', 'pointer-events-none');
+            }
+        };
+
+        const updateShowtimes = async (form) => {
+            const section = document.getElementById(sectionId);
+            if (!section) return;
+
+            const params = new URLSearchParams(new FormData(form));
+            const requestUrl = `${window.location.pathname}?${params.toString()}`;
+
+            section.classList.add('opacity-60', 'pointer-events-none');
+            try {
+                const html = await fetchPartial(requestUrl);
+                section.outerHTML = html;
+                window.history.replaceState({}, '', requestUrl);
+            } catch (error) {
+                form.submit();
+            }
+        };
+
+        document.addEventListener('submit', (event) => {
+            const form = event.target;
+            if (!(form instanceof HTMLFormElement)) return;
+            if (!form.hasAttribute('data-showtime-filter-form')) return;
+
+            event.preventDefault();
+            updateShowtimes(form);
+        });
+
+        document.addEventListener('change', (event) => {
+            const citySelect = event.target;
+            if (!(citySelect instanceof HTMLSelectElement)) return;
+            if (!citySelect.hasAttribute('data-showtime-city')) return;
+
+            const form = citySelect.closest('form');
+            if (!(form instanceof HTMLFormElement)) return;
+
+            updateCinemaSelect(form);
+        });
+    })();
+</script>
+{% endblock %}

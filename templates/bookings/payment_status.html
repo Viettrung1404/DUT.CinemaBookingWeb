@@ -1,0 +1,186 @@
+{% extends 'base.html' %}
+{% block title %}Trạng thái thanh toán — #{{ booking.booking_code }} — CinemaX{% endblock %}
+
+{% block content %}
+<div class="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
+    <div class="flex items-start justify-between gap-4 mb-6">
+        <div>
+            <h1 class="text-2xl font-black text-white mb-1">Trạng thái thanh toán</h1>
+            <p class="text-gray-400 text-sm">Mã đặt vé: <span class="text-amber-400 font-bold">#{{ booking.booking_code }}</span></p>
+        </div>
+        <span id="status-pill"
+            class="inline-flex items-center px-3 py-1 rounded-lg border text-sm font-semibold
+                {% if app_status == 'success' %}bg-green-900/40 border-green-700/60 text-green-300
+                {% elif app_status == 'fail' %}bg-red-900/40 border-red-700/60 text-red-300
+                {% else %}bg-amber-900/40 border-amber-700/60 text-amber-300{% endif %}">
+            {% if app_status == 'success' %}Thành công{% elif app_status == 'fail' %}Thất bại{% else %}Đang chờ{% endif %}
+        </span>
+    </div>
+
+    {% if time_left and time_left > 0 %}
+    <div class="bg-orange-900/20 border border-orange-700/40 rounded-xl p-4 mb-6 flex items-center justify-between">
+        <p class="text-orange-300 text-sm font-medium">Thời gian giữ chỗ còn lại</p>
+        <div id="countdown" class="text-2xl font-black text-orange-400"></div>
+    </div>
+    {% endif %}
+
+    <div class="grid grid-cols-1 lg:grid-cols-5 gap-6">
+        <div class="lg:col-span-3 bg-gray-900 border border-gray-800 rounded-2xl p-5">
+            <h2 class="font-semibold text-white mb-3">Thanh toán qua {{ booking.get_payment_method_display }}</h2>
+            <p id="status-message" class="text-sm text-gray-300 mb-4">
+                {% if app_status == 'success' %}
+                Giao dịch đã hoàn tất. Hệ thống sẽ chuyển sang trang xác nhận vé.
+                {% elif app_status == 'fail' %}
+                Giao dịch chưa thành công. Bạn có thể thử lại.
+                {% else %}
+                Quét QR bên phải hoặc mở cổng thanh toán để hoàn tất giao dịch.
+                {% endif %}
+            </p>
+
+            <div class="flex flex-col sm:flex-row gap-3">
+                <a id="open-gateway-btn" href="{{ gateway_redirect_url }}"
+                    class="text-center bg-amber-500 hover:bg-amber-400 text-gray-900 font-bold py-3 px-4 rounded-xl transition {% if app_status != 'pending' %}hidden{% endif %}">
+                    Mở cổng thanh toán
+                </a>
+                <a id="confirm-btn" href="{% url 'bookings:confirmation' booking.booking_code %}"
+                    class="text-center bg-green-500 hover:bg-green-400 text-gray-900 font-bold py-3 px-4 rounded-xl transition {% if app_status != 'success' %}hidden{% endif %}">
+                    Xem vé điện tử
+                </a>
+                <a id="retry-btn" href="{% url 'bookings:payment' booking.booking_code %}"
+                    class="text-center bg-red-500 hover:bg-red-400 text-gray-900 font-bold py-3 px-4 rounded-xl transition {% if app_status != 'fail' %}hidden{% endif %}">
+                    Thử thanh toán lại
+                </a>
+            </div>
+        </div>
+
+        <div class="lg:col-span-2 bg-gray-900 border border-gray-800 rounded-2xl p-5">
+            <h2 class="font-semibold text-white mb-3">QR thanh toán</h2>
+            {% if qr_data_uri %}
+            <div class="bg-white rounded-xl p-3">
+                <img src="{{ qr_data_uri }}" alt="Payment QR" class="w-full h-auto rounded-lg" />
+            </div>
+            {% else %}
+            <div class="border border-dashed border-gray-700 rounded-xl p-6 text-center text-sm text-gray-500">
+                Chưa có QR cho giao dịch này.
+            </div>
+            {% endif %}
+            <p class="text-xs text-gray-500 mt-3">Sau khi thanh toán xong, trạng thái sẽ tự cập nhật theo thời gian thực.</p>
+        </div>
+    </div>
+
+    <div class="bg-gray-900 border border-gray-800 rounded-2xl p-5 mt-6">
+        <h2 class="font-semibold text-white mb-3">Tóm tắt đơn hàng</h2>
+        <div class="text-sm space-y-2">
+            <div class="flex justify-between text-gray-400">
+                <span>Phim</span>
+                <span class="text-white">{{ booking.showtime.movie.title }}</span>
+            </div>
+            <div class="flex justify-between text-gray-400">
+                <span>Suất chiếu</span>
+                <span class="text-white">{{ booking.showtime.start_time|date:"H:i — d/m/Y" }}</span>
+            </div>
+            <div class="flex justify-between text-gray-400">
+                <span>Ghế</span>
+                <span class="text-white">{% for t in tickets %}{{ t.seat.display_name }}{% if not forloop.last %}, {% endif %}{% endfor %}</span>
+            </div>
+            <div class="flex justify-between font-black text-lg pt-2 border-t border-gray-800">
+                <span class="text-gray-300">Tổng thanh toán</span>
+                <span class="text-amber-400">{{ booking.total_price|floatformat:0 }}đ</span>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+{{ time_left|default:0|json_script:"payment-time-left" }}
+<script>
+    const statusUrl = "{% url 'bookings:payment_status_data' booking.booking_code %}";
+    const confirmationUrl = "{% url 'bookings:confirmation' booking.booking_code %}";
+    const paymentUrl = "{% url 'bookings:payment' booking.booking_code %}";
+    const statusPill = document.getElementById('status-pill');
+    const statusMessage = document.getElementById('status-message');
+    const openGatewayBtn = document.getElementById('open-gateway-btn');
+    const confirmBtn = document.getElementById('confirm-btn');
+    const retryBtn = document.getElementById('retry-btn');
+    let isTerminalState = false;
+
+    function renderStatus(status) {
+        statusPill.className = 'inline-flex items-center px-3 py-1 rounded-lg border text-sm font-semibold';
+
+        if (status === 'success') {
+            if (isTerminalState) return;
+            isTerminalState = true;
+            statusPill.classList.add('bg-green-900/40', 'border-green-700/60', 'text-green-300');
+            statusPill.textContent = 'Thành công';
+            statusMessage.textContent = 'Giao dịch đã thành công. Đang chuyển đến vé điện tử...';
+            if (openGatewayBtn) openGatewayBtn.classList.add('hidden');
+            if (retryBtn) retryBtn.classList.add('hidden');
+            if (confirmBtn) confirmBtn.classList.remove('hidden');
+            setTimeout(() => {
+                window.location.href = confirmationUrl;
+            }, 1200);
+            return;
+        }
+
+        if (status === 'fail') {
+            if (isTerminalState) return;
+            isTerminalState = true;
+            statusPill.classList.add('bg-red-900/40', 'border-red-700/60', 'text-red-300');
+            statusPill.textContent = 'Thất bại';
+            statusMessage.textContent = 'Giao dịch thất bại hoặc đã hết hạn. Bạn có thể thanh toán lại.';
+            if (openGatewayBtn) openGatewayBtn.classList.add('hidden');
+            if (confirmBtn) confirmBtn.classList.add('hidden');
+            if (retryBtn) {
+                retryBtn.classList.remove('hidden');
+                retryBtn.href = paymentUrl;
+            }
+            return;
+        }
+
+        isTerminalState = false;
+        statusPill.classList.add('bg-amber-900/40', 'border-amber-700/60', 'text-amber-300');
+        statusPill.textContent = 'Đang chờ';
+        statusMessage.textContent = 'Đang chờ cổng thanh toán xác nhận giao dịch...';
+        if (openGatewayBtn) openGatewayBtn.classList.remove('hidden');
+        if (confirmBtn) confirmBtn.classList.add('hidden');
+        if (retryBtn) retryBtn.classList.add('hidden');
+    }
+
+    async function pollStatus() {
+        if (isTerminalState) return;
+        try {
+            const response = await fetch(statusUrl, {
+                method: 'GET',
+                headers: { 'X-Requested-With': 'XMLHttpRequest' }
+            });
+            if (!response.ok) return;
+            const data = await response.json();
+            renderStatus(data.status);
+        } catch (error) {
+            // Ignore temporary network errors while polling.
+        }
+    }
+
+    const pollInterval = setInterval(pollStatus, 3000);
+    pollStatus();
+
+    // Countdown timer
+    const timeLeft = JSON.parse(document.getElementById('payment-time-left').textContent || '0');
+    if (timeLeft > 0) {
+        let seconds = timeLeft;
+        const el = document.getElementById('countdown');
+        const interval = setInterval(() => {
+            seconds--;
+            const m = Math.floor(seconds / 60);
+            const s = seconds % 60;
+            if (el) el.textContent = `${m}:${s.toString().padStart(2, '0')}`;
+            if (seconds <= 0) {
+                clearInterval(interval);
+                clearInterval(pollInterval);
+                renderStatus('fail');
+            }
+        }, 1000);
+    }
+</script>
+{% endblock %}

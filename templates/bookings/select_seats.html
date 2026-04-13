@@ -1,0 +1,285 @@
+{% extends 'base.html' %}
+{% block title %}Chọn ghế — {{ showtime.movie.title }} — CinemaX{% endblock %}
+
+{% block extra_head %}
+<style>
+    .seat-grid {
+        display: grid;
+        gap: 6px;
+    }
+
+    .legend-cat-color {
+        width: 24px;
+        height: 24px;
+        border-radius: 0.25rem;
+        border-width: 2px;
+        border-style: solid;
+    }
+
+    .seat-btn {
+        width: 36px;
+        height: 36px;
+        border-radius: 6px;
+        font-size: 10px;
+        font-weight: 600;
+        cursor: pointer;
+        border: 2px solid transparent;
+        transition: all 0.15s ease;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+
+    .seat-btn.available {
+        background: #1f2937;
+        border-color: #374151;
+        color: #9ca3af;
+    }
+
+    .seat-btn.available:hover {
+        transform: scale(1.15);
+        border-color: #f59e0b;
+        color: #f59e0b;
+    }
+
+    .seat-btn.selected {
+        background: #f59e0b;
+        border-color: #d97706;
+        color: #1f2937;
+        transform: scale(1.1);
+    }
+
+    .seat-btn.booked {
+        background: #374151;
+        border-color: #4b5563;
+        color: #4b5563;
+        cursor: not-allowed;
+    }
+
+    .seat-btn.aisle {
+        background: transparent;
+        border: none;
+        cursor: default;
+        pointer-events: none;
+    }
+
+    @media (max-width: 640px) {
+        .seat-btn {
+            width: 28px;
+            height: 28px;
+            font-size: 8px;
+        }
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
+    <!-- Breadcrumb -->
+    <div class="flex items-center gap-2 text-xs text-gray-500 mb-6">
+        <a href="{% url 'cinema:movie_detail' showtime.movie.slug %}" class="hover:text-amber-400 transition">{{ showtime.movie.title }}</a>
+        <span>›</span>
+        <span class="text-amber-400 font-semibold">Chọn ghế</span>
+    </div>
+
+    <!-- Showtime info -->
+    <div
+        class="bg-gray-900 border border-gray-800 rounded-2xl p-5 mb-8 flex flex-wrap gap-4 items-center justify-between">
+        <div>
+            <h1 class="text-xl font-bold text-white">{{ showtime.movie.title }}</h1>
+            <p class="text-gray-400 text-sm mt-1">
+                {{ showtime.hall.cinema.name }} — {{ showtime.hall.name }}
+                {% if showtime.hall.screen_type %} ({{ showtime.hall.screen_type }}){% endif %}
+            </p>
+        </div>
+        <div class="text-right">
+            <p class="text-2xl font-black text-amber-400">{{ showtime.start_time|date:"H:i" }}</p>
+            <p class="text-gray-400 text-sm">{{ showtime.start_time|date:"d/m/Y" }} ({{ showtime.start_time|date:"l" }})
+            </p>
+        </div>
+    </div>
+
+    <!-- Steps -->
+    <div class="flex items-center gap-2 mb-8 text-sm overflow-x-auto cinema-scrollbar py-1">
+        <div class="flex items-center gap-2 shrink-0">
+            <div
+                class="w-7 h-7 bg-amber-500 rounded-full flex items-center justify-center text-gray-900 font-bold text-xs">
+                1</div>
+            <span class="text-amber-400 font-semibold">Chọn ghế</span>
+        </div>
+        <div class="w-12 h-px bg-gray-700 shrink-0"></div>
+        <div class="flex items-center gap-2 shrink-0">
+            <div
+                class="w-7 h-7 bg-gray-700 rounded-full flex items-center justify-center text-gray-500 font-bold text-xs">
+                2</div>
+            <span class="text-gray-500">Loại vé</span>
+        </div>
+        <div class="w-12 h-px bg-gray-700 shrink-0"></div>
+        <div class="flex items-center gap-2 shrink-0">
+            <div
+                class="w-7 h-7 bg-gray-700 rounded-full flex items-center justify-center text-gray-500 font-bold text-xs">
+                3</div>
+            <span class="text-gray-500">Xem lại</span>
+        </div>
+        <div class="w-12 h-px bg-gray-700 shrink-0"></div>
+        <div class="flex items-center gap-2 shrink-0">
+            <div
+                class="w-7 h-7 bg-gray-700 rounded-full flex items-center justify-center text-gray-500 font-bold text-xs">
+                4</div>
+            <span class="text-gray-500">Thanh toán</span>
+        </div>
+    </div>
+
+    <!-- Screen indicator -->
+    <div class="text-center mb-8">
+        <div class="relative inline-block w-full max-w-md">
+            <div class="h-2 bg-gradient-to-r from-transparent via-amber-500/60 to-transparent rounded-t-full mx-auto">
+            </div>
+            <div class="h-6 bg-gradient-to-b from-gray-700/30 to-transparent rounded-t-2xl"></div>
+            <p class="text-xs text-gray-500 mt-1 tracking-widest uppercase">MÀN HÌNH</p>
+        </div>
+    </div>
+
+    <!-- Seat Map Form -->
+    <form method="post">
+        {% csrf_token %}
+        <input type="hidden" name="selected_seats" id="selected_seats_input" value="" />
+
+        <div class="overflow-x-auto cinema-scrollbar pb-4">
+            <div class="flex justify-center">
+                <div class="inline-block min-w-max">
+                    {% for row_y, row_seats in seat_layout.items %}
+                    <div class="flex items-center gap-1.5 mb-1.5">
+                        <!-- Row label -->
+                        {% for col_x, seat in row_seats.items %}
+                        {% if forloop.first %}
+                        <div class="w-6 text-center text-xs text-gray-500 font-semibold shrink-0">
+                            {% if not seat.is_aisle %}{{ seat.row_label }}{% else %}&nbsp;{% endif %}
+                        </div>
+                        {% endif %}
+                        {% if seat.is_aisle %}
+                        <div class="seat-btn aisle w-4"></div>
+                        {% elif seat.id in booked_ids %}
+                        <button type="button" class="seat-btn booked" title="{{ seat.display_name }} — Đã đặt"
+                            disabled>{{ seat.seat_number }}</button>
+                        {% else %}
+                        <button type="button"
+                            class="seat-btn available {% if seat.id in selected_ids %}selected{% endif %}"
+                            id="seat-{{ seat.id }}" data-seat-id="{{ seat.id }}"
+                            data-seat-name="{{ seat.display_name }}" data-category="{{ seat.category.name }}"
+                            data-color="{{ seat.category.color_code }}" onclick="toggleSeat(this)"
+                            title="{{ seat.display_name }} — {{ seat.category.name }}">{{ seat.seat_number }}</button>
+                        {% endif %}
+                        {% endfor %}
+                    </div>
+                    {% empty %}
+                    <div class="text-center text-gray-400 py-10">
+                        <p>Phòng chiếu chưa có sơ đồ ghế. Quản trị viên cần tạo ghế trong <a href="/admin/"
+                                class="text-amber-400">Admin</a>.</p>
+                    </div>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+
+        <!-- Legend -->
+        <div class="flex flex-wrap items-center justify-center gap-6 mt-6 mb-8 text-sm">
+            <div class="flex items-center gap-2">
+                <div class="w-6 h-6 rounded bg-gray-800 border-2 border-gray-600"></div><span
+                    class="text-gray-400">Trống</span>
+            </div>
+            <div class="flex items-center gap-2">
+                <div class="w-6 h-6 rounded bg-amber-500 border-2 border-amber-600"></div><span
+                    class="text-gray-400">Đang chọn</span>
+            </div>
+            <div class="flex items-center gap-2">
+                <div class="w-6 h-6 rounded bg-gray-700 border-2 border-gray-600"></div><span class="text-gray-400">Đã
+                    đặt</span>
+            </div>
+            {% for cat in seat_categories %}
+            <div class="flex items-center gap-2">
+                <div class="legend-cat-color" data-color="{{ cat.color_code }}"></div>
+                <span class="text-gray-400">{{ cat.name }}</span>
+            </div>
+            {% endfor %}
+        </div>
+
+        <!-- Selection summary & CTA -->
+        <div id="selection-panel"
+            class="fixed bottom-0 left-0 right-0 bg-gray-900/95 backdrop-blur border-t border-gray-800 p-4 z-40 hidden">
+            <div class="max-w-5xl mx-auto flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                <div>
+                    <p class="font-semibold text-white">Ghế đã chọn: <span id="selected-count"
+                            class="text-amber-400">0</span></p>
+                    <p id="selected-names" class="text-gray-400 text-sm"></p>
+                </div>
+                <button type="submit" id="proceed-btn"
+                    class="w-full sm:w-auto bg-amber-500 hover:bg-amber-400 text-gray-900 font-bold px-8 py-3 rounded-xl transition shadow-lg shadow-amber-500/20"
+                    disabled>
+                    Tiếp tục chọn loại vé →
+                </button>
+            </div>
+        </div>
+        <div class="h-24"></div><!-- bottom spacer -->
+    </form>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+{{ selected_ids|json_script:"selected-ids-data" }}
+<script>
+    const selectedIds = new Set(JSON.parse(document.getElementById('selected-ids-data').textContent || '[]'));
+    const maxSeats = 8;
+
+    document.querySelectorAll('.legend-cat-color').forEach((chip) => {
+        const color = chip.dataset.color;
+        if (!color) return;
+        chip.style.borderColor = color;
+        chip.style.backgroundColor = `${color}20`;
+    });
+
+    // Initialize
+    document.querySelectorAll('[data-seat-id]').forEach(btn => {
+        const id = parseInt(btn.dataset.seatId);
+        if (selectedIds.has(id)) btn.classList.add('selected');
+    });
+    updatePanel();
+
+    function toggleSeat(btn) {
+        const id = parseInt(btn.dataset.seatId);
+        if (selectedIds.has(id)) {
+            selectedIds.delete(id);
+            btn.classList.remove('selected');
+            btn.classList.add('available');
+        } else {
+            if (selectedIds.size >= maxSeats) {
+                alert(`Bạn chỉ có thể chọn tối đa ${maxSeats} ghế một lần.`);
+                return;
+            }
+            selectedIds.add(id);
+            btn.classList.add('selected');
+            btn.classList.remove('available');
+        }
+        updatePanel();
+    }
+
+    function updatePanel() {
+        const count = selectedIds.size;
+        document.getElementById('selected-count').textContent = count;
+
+        const names = [...document.querySelectorAll('[data-seat-id]')]
+            .filter(b => selectedIds.has(parseInt(b.dataset.seatId)))
+            .map(b => b.dataset.seatName);
+        document.getElementById('selected-names').textContent = names.join(', ');
+
+        const input = document.getElementById('selected_seats_input');
+        input.value = [...selectedIds].join(',');
+
+        const btn = document.getElementById('proceed-btn');
+        const panel = document.getElementById('selection-panel');
+
+        btn.disabled = count === 0;
+        panel.style.display = count > 0 ? 'block' : 'none';
+    }
+</script>
+{% endblock %}

@@ -1,0 +1,108 @@
+{% extends 'base.html' %}
+{% block title %}Phim — CinemaX{% endblock %}
+{% block content %}
+<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
+    <!-- Header + Search -->
+    <div class="mb-8">
+        <h1 class="text-3xl font-bold text-white mb-6">🎬 Danh sách phim</h1>
+        <form method="get" class="flex flex-col sm:flex-row gap-3">
+            <div class="relative flex-1">
+                <svg class="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" fill="none"
+                    stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                        d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                </svg>
+                <input type="text" name="q" value="{{ search_q }}" placeholder="Tìm kiếm phim, đạo diễn, diễn viên..."
+                    class="w-full pl-10 pr-4 py-3 bg-gray-800 border border-gray-700 rounded-xl text-white placeholder-gray-500 focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500 transition" />
+            </div>
+            <select name="genre"
+                class="px-4 py-3 bg-gray-800 border border-gray-700 rounded-xl text-gray-300 focus:outline-none focus:border-amber-500 transition">
+                <option value="">Tất cả thể loại</option>
+                {% for genre in genres %}
+                <option value="{{ genre }}" {% if genre == current_genre %}selected{% endif %}>{{ genre }}</option>
+                {% endfor %}
+            </select>
+            <button type="submit"
+                class="bg-amber-500 hover:bg-amber-400 text-gray-900 font-bold px-6 py-3 rounded-xl transition">Tìm
+                kiếm</button>
+        </form>
+    </div>
+
+    <!-- Status tabs -->
+    <div class="flex gap-2 mb-8 border-b border-gray-800 pb-0">
+        <a href="{% url 'cinema:movie_list' %}{% if search_q %}?q={{ search_q }}{% endif %}"
+            class="px-4 py-2.5 text-sm font-semibold rounded-t-lg transition border-b-2 {% if not current_status %}border-amber-500 text-amber-400{% else %}border-transparent text-gray-400 hover:text-gray-300{% endif %}">Tất
+            cả</a>
+        <a href="?status=NOW_SHOWING{% if search_q %}&q={{ search_q }}{% endif %}"
+            class="px-4 py-2.5 text-sm font-semibold rounded-t-lg transition border-b-2 {% if current_status == 'NOW_SHOWING' %}border-amber-500 text-amber-400{% else %}border-transparent text-gray-400 hover:text-gray-300{% endif %}">Đang
+            chiếu</a>
+        <a href="?status=COMING_SOON{% if search_q %}&q={{ search_q }}{% endif %}"
+            class="px-4 py-2.5 text-sm font-semibold rounded-t-lg transition border-b-2 {% if current_status == 'COMING_SOON' %}border-amber-500 text-amber-400{% else %}border-transparent text-gray-400 hover:text-gray-300{% endif %}">Sắp
+            chiếu</a>
+    </div>
+
+    <!-- Movie Grid -->
+    {% if movies %}
+    <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4">
+        {% for movie in movies %}
+        <a href="{% url 'cinema:movie_detail' movie.slug %}"
+            class="group bg-gray-900 border border-gray-800 rounded-xl overflow-hidden hover:border-amber-500/50 hover:-translate-y-1 hover:shadow-xl hover:shadow-amber-500/10 transition-all duration-300">
+            <div class="relative aspect-[2/3] overflow-hidden bg-gray-800">
+                {% if movie.poster %}
+                <img src="{{ movie.poster.url }}" alt="{{ movie.title }}"
+                    class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
+                {% else %}
+                <div class="w-full h-full flex items-center justify-center text-4xl">🎬</div>
+                {% endif %}
+                <div class="absolute top-2 right-2 flex flex-col gap-1">
+                    <span
+                        class="bg-black/70 backdrop-blur text-amber-400 text-xs font-bold px-2 py-0.5 rounded border border-amber-500/30">
+                        {{ movie.rating }}
+                    </span>
+                </div>
+                {% if movie.status == 'NOW_SHOWING' %}
+                <div class="absolute top-2 left-2">
+                    <span class="bg-green-500/90 text-white text-xs font-bold px-2 py-0.5 rounded">Đang chiếu</span>
+                </div>
+                {% elif movie.status == 'COMING_SOON' %}
+                <div class="absolute top-2 left-2">
+                    <span class="bg-blue-500/90 text-white text-xs font-bold px-2 py-0.5 rounded">Sắp chiếu</span>
+                </div>
+                {% endif %}
+            </div>
+            <div class="p-3">
+                <h3
+                    class="font-semibold text-white text-sm leading-tight line-clamp-2 group-hover:text-amber-400 transition mb-1">
+                    {{ movie.title }}</h3>
+                <p class="text-gray-500 text-xs">{{ movie.genre }}</p>
+                <p class="text-gray-600 text-xs mt-0.5">{{ movie.duration_formatted }}</p>
+            </div>
+        </a>
+        {% endfor %}
+    </div>
+
+    <!-- Pagination -->
+    {% if is_paginated %}
+    <div class="flex justify-center gap-2 mt-10">
+        {% if page_obj.has_previous %}
+        <a href="?page={{ page_obj.previous_page_number }}{% if current_status %}&status={{ current_status }}{% endif %}{% if search_q %}&q={{ search_q }}{% endif %}"
+            class="px-4 py-2 bg-gray-800 hover:bg-gray-700 text-gray-300 rounded-lg text-sm transition">← Trước</a>
+        {% endif %}
+        <span class="px-4 py-2 bg-amber-500 text-gray-900 font-bold rounded-lg text-sm">{{ page_obj.number }}</span>
+        {% if page_obj.has_next %}
+        <a href="?page={{ page_obj.next_page_number }}{% if current_status %}&status={{ current_status }}{% endif %}{% if search_q %}&q={{ search_q }}{% endif %}"
+            class="px-4 py-2 bg-gray-800 hover:bg-gray-700 text-gray-300 rounded-lg text-sm transition">Sau →</a>
+        {% endif %}
+    </div>
+    {% endif %}
+
+    {% else %}
+    <div class="text-center py-24">
+        <div class="text-6xl mb-4">🔍</div>
+        <h3 class="text-xl font-semibold text-white mb-2">Không tìm thấy phim</h3>
+        <p class="text-gray-400">Thử tìm kiếm với từ khóa khác hoặc <a href="{% url 'cinema:movie_list' %}"
+                class="text-amber-400 hover:underline">xem tất cả phim</a></p>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

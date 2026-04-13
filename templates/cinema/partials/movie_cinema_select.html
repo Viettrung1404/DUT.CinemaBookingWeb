@@ -1,0 +1,14 @@
+<div id="cinema-select-wrapper">
+    <label for="show-cinema" class="block text-xs font-semibold uppercase tracking-wider text-gray-400 mb-2">Tên
+        rạp</label>
+    <select id="show-cinema" name="cinema_id" data-showtime-cinema
+        class="w-full bg-gray-800 border border-gray-700 text-gray-100 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500/60 focus:border-amber-500/60"
+        {% if not cinema_options %}disabled{% endif %}>
+        {% for cinema in cinema_options %}
+        <option value="{{ cinema.hall__cinema_id }}"
+            {% if cinema.hall__cinema_id == selected_cinema_id %}selected{% endif %}>{{ cinema.hall__cinema__name }}</option>
+        {% empty %}
+        <option value="">Chưa có rạp khả dụng</option>
+        {% endfor %}
+    </select>
+</div>

@@ -1,0 +1,54 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}Đăng ký — CinemaX{% endblock %}
+{% block content %}
+<div class="min-h-screen flex items-center justify-center py-16 px-4">
+    <div class="w-full max-w-lg">
+        <div class="text-center mb-8">
+            <img src="{% static 'cinema-svgrepo-com.svg' %}" alt="CinemaX logo" class="w-16 h-16 mx-auto mb-4" />
+            <h1 class="text-3xl font-bold text-white">Tạo tài khoản mới</h1>
+            <p class="text-gray-400 mt-2 text-sm">Đăng ký miễn phí và bắt đầu đặt vé ngay</p>
+        </div>
+
+        <div class="bg-gray-900 border border-gray-800 rounded-2xl p-8 shadow-2xl">
+            <form method="post" class="space-y-4">
+                {% csrf_token %}
+                <div class="grid grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-300 mb-1.5">{{ form.first_name.label }}</label>
+                        {{ form.first_name }}
+                        {% if form.first_name.errors %}<p class="mt-1 text-xs text-red-400">{{ form.first_name.errors.0 }}</p>{% endif %}
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-300 mb-1.5">{{ form.last_name.label }}</label>
+                        {{ form.last_name }}
+                        {% if form.last_name.errors %}<p class="mt-1 text-xs text-red-400">{{ form.last_name.errors.0 }}
+                        </p>{% endif %}
+                    </div>
+                </div>
+                {% for field in form %}
+                {% if field.name not in 'first_name,last_name' %}
+                <div>
+                    <label class="block text-sm font-medium text-gray-300 mb-1.5">{{ field.label }}</label>
+                    {{ field }}
+                    {% if field.errors %}<p class="mt-1 text-xs text-red-400">{{ field.errors.0 }}</p>{% endif %}
+                    {% if field.help_text %}<p class="mt-1 text-xs text-gray-500">{{ field.help_text }}</p>{% endif %}
+                </div>
+                {% endif %}
+                {% endfor %}
+
+                <button type="submit"
+                    class="w-full bg-amber-500 hover:bg-amber-400 text-gray-900 font-bold py-3.5 rounded-xl transition shadow-lg shadow-amber-500/20 mt-2">
+                    Tạo tài khoản
+                </button>
+            </form>
+
+            <p class="text-center text-sm text-gray-500 mt-6">
+                Đã có tài khoản?
+                <a href="{% url 'accounts:login' %}"
+                    class="text-amber-400 hover:text-amber-300 font-semibold transition">Đăng nhập</a>
+            </p>
+        </div>
+    </div>
+</div>
+{% endblock %}

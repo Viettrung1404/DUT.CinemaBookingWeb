@@ -1,0 +1,330 @@
+{% extends 'base.html' %}
+
+{% block title %}AI Tư Vấn Phim | CinemaX{% endblock %}
+
+{% block content %}
+<section class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+  <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+    <aside class="lg:col-span-1 bg-gray-900 border border-gray-800 rounded-2xl p-5 h-fit">
+      <h1 class="text-xl font-bold text-white">AI Tư Vấn Phim</h1>
+      <p class="text-sm text-gray-400 mt-2">Hỏi gợi ý phim, lịch chiếu và đặt vé nhanh bằng hội thoại.</p>
+
+      <div class="mt-5 space-y-3">
+        <button class="quick-question w-full text-left text-sm bg-gray-800 hover:bg-gray-700 rounded-xl px-3 py-2 transition" data-question="Gợi ý phim hành động vui, không quá dài">
+          Gợi ý phim hành động vui, không quá dài
+        </button>
+        <button class="quick-question w-full text-left text-sm bg-gray-800 hover:bg-gray-700 rounded-xl px-3 py-2 transition" data-question="Hôm nay có phim gì đang chiếu?">
+          Hôm nay có phim gì đang chiếu?
+        </button>
+        <button class="quick-question w-full text-left text-sm bg-gray-800 hover:bg-gray-700 rounded-xl px-3 py-2 transition" data-question="Đặt cho tôi 2 vé phim Batman lúc 7h tối nay">
+          Đặt cho tôi 2 vé phim Batman lúc 7h tối nay
+        </button>
+      </div>
+
+      <button id="reset-memory-btn" class="mt-6 w-full bg-red-900/30 border border-red-700 text-red-300 hover:bg-red-900/50 px-3 py-2 rounded-xl text-sm transition">
+        Xóa hội thoại
+      </button>
+    </aside>
+
+    <div class="lg:col-span-2 bg-gray-900 border border-gray-800 rounded-2xl flex flex-col h-[72vh] max-h-[760px]">
+      <div class="p-4 border-b border-gray-800 flex items-center justify-between">
+        <div>
+          <p class="text-sm text-gray-300">CinemaX Assistant</p>
+          <p class="text-xs text-gray-500">Intent-aware + DB-backed response</p>
+        </div>
+        <span id="bot-status" class="text-xs bg-emerald-900/50 text-emerald-300 px-2 py-1 rounded-full border border-emerald-700">Trực tuyến</span>
+      </div>
+
+      <div id="chat-log" class="flex-1 overflow-y-auto p-4 space-y-4">
+        {% include 'ai_chatbot/partials/initial_messages.html' %}
+      </div>
+
+      <div class="p-4 border-t border-gray-800">
+        <form id="chat-form" class="flex gap-3">
+          <input
+            id="chat-input"
+            type="text"
+            placeholder="Nhập câu hỏi..."
+            class="flex-1 bg-gray-800 border border-gray-700 text-gray-100 placeholder-gray-500 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500"
+          />
+          <button id="send-btn" type="submit" class="bg-amber-500 hover:bg-amber-400 text-gray-900 font-semibold px-5 py-3 rounded-xl text-sm transition">
+            Gửi
+          </button>
+        </form>
+      </div>
+    </div>
+  </div>
+</section>
+
+<template id="chat-initial-template">
+  {% include 'ai_chatbot/partials/initial_messages.html' %}
+</template>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+const chatForm = document.getElementById('chat-form');
+const chatInput = document.getElementById('chat-input');
+const chatLog = document.getElementById('chat-log');
+const sendBtn = document.getElementById('send-btn');
+const resetMemoryBtn = document.getElementById('reset-memory-btn');
+const botStatus = document.getElementById('bot-status');
+const chatInitialTemplate = document.getElementById('chat-initial-template');
+
+function getCookie(name) {
+  const value = `; ${document.cookie}`;
+  const parts = value.split(`; ${name}=`);
+  if (parts.length === 2) {
+    return parts.pop().split(';').shift();
+  }
+  return '';
+}
+
+function appendUserMessage(text) {
+  const node = document.createElement('div');
+  node.className = 'flex justify-end';
+  node.innerHTML = `
+    <div class="max-w-[85%] bg-amber-500 text-gray-900 rounded-2xl rounded-tr-sm px-4 py-3 text-sm font-medium">${escapeHtml(text)}</div>
+  `;
+  chatLog.appendChild(node);
+  scrollToBottom();
+}
+
+function appendBotMessage(text) {
+  const node = document.createElement('div');
+  node.className = 'flex';
+  node.innerHTML = `
+    <div class="max-w-[85%] bg-gray-800 text-gray-100 rounded-2xl rounded-tl-sm px-4 py-3 text-sm leading-relaxed">${escapeHtml(text)}</div>
+  `;
+  chatLog.appendChild(node);
+  scrollToBottom();
+}
+
+function appendBotStreamShell(initialText = 'Đang trả lời...') {
+  const node = document.createElement('div');
+  node.className = 'flex';
+
+  const bubble = document.createElement('div');
+  bubble.className = 'max-w-[85%] bg-gray-800 text-gray-100 rounded-2xl rounded-tl-sm px-4 py-3 text-sm leading-relaxed';
+  bubble.textContent = initialText;
+
+  node.appendChild(bubble);
+  chatLog.appendChild(node);
+  scrollToBottom();
+  return bubble;
+}
+
+function updateBotStreamBubble(bubble, text) {
+  if (!bubble) return;
+  bubble.textContent = text;
+  scrollToBottom();
+}
+
+function appendMovieCards(movies) {
+  if (!movies || !movies.length) return;
+  const wrapper = document.createElement('div');
+  wrapper.className = 'grid grid-cols-1 sm:grid-cols-2 gap-3';
+
+  movies.forEach(movie => {
+    const card = document.createElement('article');
+    card.className = 'bg-gray-800 border border-gray-700 rounded-xl overflow-hidden';
+    card.innerHTML = `
+      ${movie.poster_url ? `<img src="${movie.poster_url}" alt="${escapeHtml(movie.title)}" class="w-full h-48 object-cover" />` : ''}
+      <div class="p-3">
+        <h3 class="font-semibold text-white">${escapeHtml(movie.title)}</h3>
+        <p class="text-xs text-gray-400 mt-1">${escapeHtml(movie.genre)} | ${movie.duration_minutes} phút | ${escapeHtml(movie.rating)}</p>
+        <p class="text-xs text-gray-300 mt-2 line-clamp-3">${escapeHtml((movie.description || '').slice(0, 120))}...</p>
+        <div class="mt-3 flex flex-wrap gap-2">
+          <a href="${movie.detail_url}" class="text-xs bg-gray-700 hover:bg-gray-600 text-gray-200 px-2 py-1 rounded-lg transition">Chi tiết</a>
+          ${movie.trailer_url ? `<a href="${movie.trailer_url}" target="_blank" rel="noopener" class="text-xs bg-amber-500 hover:bg-amber-400 text-gray-900 px-2 py-1 rounded-lg transition">Trailer</a>` : ''}
+        </div>
+      </div>
+    `;
+    wrapper.appendChild(card);
+  });
+
+  const container = document.createElement('div');
+  container.className = 'flex';
+  const inner = document.createElement('div');
+  inner.className = 'max-w-[95%] w-full';
+  inner.appendChild(wrapper);
+  container.appendChild(inner);
+  chatLog.appendChild(container);
+  scrollToBottom();
+}
+
+function appendShowtimes(showtimes) {
+  if (!showtimes || !showtimes.length) return;
+  const list = document.createElement('div');
+  list.className = 'flex';
+  const inner = document.createElement('div');
+  inner.className = 'max-w-[95%] w-full bg-gray-800 border border-gray-700 rounded-xl p-3 space-y-2';
+
+  showtimes.slice(0, 6).forEach(item => {
+    const row = document.createElement('div');
+    row.className = 'flex flex-wrap items-center justify-between gap-2 bg-gray-900/60 rounded-lg px-3 py-2';
+    row.innerHTML = `
+      <div>
+        <p class="text-sm text-gray-100 font-medium">${escapeHtml(item.movie_title)} - ${escapeHtml(item.start_time_text)}</p>
+        <p class="text-xs text-gray-400">${escapeHtml(item.cinema_name)} | ${escapeHtml(item.hall_name)}</p>
+      </div>
+      <a href="${item.booking_url}" class="text-xs bg-amber-500 hover:bg-amber-400 text-gray-900 font-semibold px-3 py-1.5 rounded-lg transition">Đặt vé</a>
+    `;
+    inner.appendChild(row);
+  });
+
+  list.appendChild(inner);
+  chatLog.appendChild(list);
+  scrollToBottom();
+}
+
+function scrollToBottom() {
+  chatLog.scrollTop = chatLog.scrollHeight;
+}
+
+function resetChatToInitialState() {
+  if (!chatInitialTemplate) return;
+  chatLog.innerHTML = chatInitialTemplate.innerHTML.trim();
+  chatInput.value = '';
+  botStatus.textContent = 'Trực tuyến';
+  botStatus.className = 'text-xs bg-emerald-900/50 text-emerald-300 px-2 py-1 rounded-full border border-emerald-700';
+  scrollToBottom();
+}
+
+function escapeHtml(input) {
+  const div = document.createElement('div');
+  div.textContent = input || '';
+  return div.innerHTML;
+}
+
+async function fetchChatFallback(message, streamBubble = null) {
+  try {
+    const response = await fetch('/chat', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRFToken': getCookie('csrftoken'),
+      },
+      body: JSON.stringify({ message }),
+    });
+
+    const data = await response.json();
+    if (!response.ok) {
+      if (streamBubble) {
+        updateBotStreamBubble(streamBubble, data.error || 'Đã có lỗi xảy ra. Vui lòng thử lại.');
+      } else {
+        appendBotMessage(data.error || 'Đã có lỗi xảy ra. Vui lòng thử lại.');
+      }
+      return;
+    }
+
+    if (streamBubble) {
+      updateBotStreamBubble(streamBubble, data.reply || 'Mình đã nhận được tin nhắn.');
+    } else {
+      appendBotMessage(data.reply || 'Mình đã nhận được tin nhắn.');
+    }
+    appendMovieCards(data.movies || []);
+    appendShowtimes(data.showtimes || []);
+  } catch (error) {
+    if (streamBubble) {
+      updateBotStreamBubble(streamBubble, 'Không thể kết nối đến chatbot. Vui lòng thử lại sau.');
+    } else {
+      appendBotMessage('Không thể kết nối đến chatbot. Vui lòng thử lại sau.');
+    }
+  }
+}
+
+async function sendMessage(message) {
+  appendUserMessage(message);
+  sendBtn.disabled = true;
+  botStatus.textContent = 'Đang phản hồi';
+  botStatus.className = 'text-xs bg-cyan-900/50 text-cyan-300 px-2 py-1 rounded-full border border-cyan-700';
+
+  const streamBubble = appendBotStreamShell();
+
+  if (!window.EventSource) {
+    await fetchChatFallback(message, streamBubble);
+    sendBtn.disabled = false;
+    botStatus.textContent = 'Trực tuyến';
+    botStatus.className = 'text-xs bg-emerald-900/50 text-emerald-300 px-2 py-1 rounded-full border border-emerald-700';
+    return;
+  }
+
+  const streamUrl = `/chat/stream?message=${encodeURIComponent(message)}&t=${Date.now()}`;
+  const source = new EventSource(streamUrl);
+
+  let streamedText = '';
+  let hasPayload = false;
+  let firstChunk = false;
+
+  source.addEventListener('chunk', (event) => {
+    firstChunk = true;
+    const data = JSON.parse(event.data || '{}');
+    streamedText += data.text || '';
+    updateBotStreamBubble(streamBubble, streamedText.trim() || 'Đang trả lời...');
+  });
+
+  source.addEventListener('payload', (event) => {
+    hasPayload = true;
+    const data = JSON.parse(event.data || '{}');
+    if (!firstChunk) {
+      updateBotStreamBubble(streamBubble, data.reply || 'Mình đã nhận được tin nhắn.');
+    }
+    appendMovieCards(data.movies || []);
+    appendShowtimes(data.showtimes || []);
+  });
+
+  source.addEventListener('done', () => {
+    source.close();
+    sendBtn.disabled = false;
+    botStatus.textContent = 'Trực tuyến';
+    botStatus.className = 'text-xs bg-emerald-900/50 text-emerald-300 px-2 py-1 rounded-full border border-emerald-700';
+  });
+
+  source.onerror = async () => {
+    source.close();
+
+    if (!hasPayload) {
+      await fetchChatFallback(message, streamBubble);
+    }
+
+    sendBtn.disabled = false;
+    botStatus.textContent = 'Trực tuyến';
+    botStatus.className = 'text-xs bg-emerald-900/50 text-emerald-300 px-2 py-1 rounded-full border border-emerald-700';
+  };
+}
+
+chatForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const message = (chatInput.value || '').trim();
+  if (!message) return;
+  chatInput.value = '';
+  await sendMessage(message);
+});
+
+document.querySelectorAll('.quick-question').forEach(btn => {
+  btn.addEventListener('click', async () => {
+    const question = btn.dataset.question || '';
+    if (!question) return;
+    chatInput.value = '';
+    await sendMessage(question);
+  });
+});
+
+resetMemoryBtn?.addEventListener('click', async () => {
+  try {
+    await fetch('/chat/reset', {
+      method: 'POST',
+      headers: {
+        'X-CSRFToken': getCookie('csrftoken'),
+      },
+    });
+    resetChatToInitialState();
+  } catch (error) {
+    appendBotMessage('Không xóa được hội thoại ngay lúc này.');
+  }
+});
+
+scrollToBottom();
+</script>
+{% endblock %}

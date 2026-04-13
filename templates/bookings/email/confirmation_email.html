@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="vi">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Xac nhan dat ve - CinemaX</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background: #f3f4f6;
+            padding: 20px;
+        }
+
+        .card {
+            background: white;
+            border-radius: 12px;
+            max-width: 600px;
+            margin: auto;
+            overflow: hidden;
+        }
+
+        .header {
+            background: #1f2937;
+            padding: 30px;
+            text-align: center;
+        }
+
+        .logo {
+            font-size: 28px;
+            font-weight: 900;
+            color: white;
+        }
+
+        .logo span {
+            color: #f59e0b;
+        }
+
+        .body {
+            padding: 30px;
+        }
+
+        .title {
+            font-size: 22px;
+            font-weight: bold;
+            color: #111827;
+            margin-bottom: 5px;
+        }
+
+        .code {
+            background: #1f2937;
+            color: #f59e0b;
+            font-size: 28px;
+            font-weight: 900;
+            letter-spacing: 4px;
+            padding: 15px;
+            border-radius: 8px;
+            text-align: center;
+            margin: 20px 0;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 20px 0;
+        }
+
+        td {
+            padding: 10px;
+            border-bottom: 1px solid #e5e7eb;
+            font-size: 14px;
+        }
+
+        .label {
+            color: #6b7280;
+        }
+
+        .value {
+            font-weight: 600;
+            text-align: right;
+        }
+
+        .total {
+            font-size: 18px;
+            font-weight: 900;
+            color: #f59e0b;
+        }
+
+        .footer {
+            background: #f9fafb;
+            padding: 20px;
+            text-align: center;
+            color: #9ca3af;
+            font-size: 12px;
+        }
+
+        .subtitle {
+            color: #9ca3af;
+            margin-top: 5px;
+            font-size: 13px;
+        }
+
+        .greeting {
+            color: #6b7280;
+            font-size: 14px;
+        }
+
+        .greeting strong {
+            color: #111827;
+        }
+
+        .note {
+            color: #6b7280;
+            font-size: 13px;
+            line-height: 1.6;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="card">
+        <div class="header">
+            <div class="logo">Cinema<span>X</span></div>
+            <p class="subtitle">Xác nhận đặt vé xem phim</p>
+        </div>
+        <div class="body">
+            <p class="greeting">Xin chào <strong>{{ booking.customer_name }}</strong>,</p>
+            <p class="title">Đặt vé thành công! 🎬</p>
+
+            <div class="code">#{{ booking.booking_code }}</div>
+
+            <table>
+                <tr>
+                    <td class="label">Phim</td>
+                    <td class="value">{{ booking.showtime.movie.title }}</td>
+                </tr>
+                <tr>
+                    <td class="label">Ngày giờ chiếu</td>
+                    <td class="value">{{ booking.showtime.start_time|date:"H:i — l, d/m/Y" }}</td>
+                </tr>
+                <tr>
+                    <td class="label">Phòng chiếu</td>
+                    <td class="value">{{ booking.showtime.hall }}</td>
+                </tr>
+                <tr>
+                    <td class="label">Ghế ngồi</td>
+                    <td class="value">{% for t in tickets %}{{ t.seat.display_name }}{% if not forloop.last %}, {% endif %}{% endfor %}</td>
+                </tr>
+                <tr>
+                    <td class="label total">Tổng tiền</td>
+                    <td class="value total">{{ booking.total_price|floatformat:0 }}đ</td>
+                </tr>
+            </table>
+
+                <p class="note">Vui lòng đến trước giờ chiếu <strong>15
+                    phút</strong> và xuất trình mã đặt vé tại quầy hoặc cổng kiểm soát vé.</p>
+        </div>
+        <div class="footer">
+            &copy; 2025 CinemaX — Trải nghiệm điện ảnh đỉnh cao.
+        </div>
+    </div>
+</body>
+
+</html>
