@@ -56,7 +56,6 @@
         <a href="{% url 'cinema:movie_list' %}" class="text-gray-300 hover:text-amber-400 font-medium transition text-sm">Phim</a>
         <a href="{% url 'cinema:movie_list' %}?status=NOW_SHOWING" class="text-gray-300 hover:text-amber-400 font-medium transition text-sm">Đang chiếu</a>
         <a href="{% url 'cinema:movie_list' %}?status=COMING_SOON" class="text-gray-300 hover:text-amber-400 font-medium transition text-sm">Sắp chiếu</a>
-        <a href="{% url 'ai_chatbot:chat_page' %}" class="text-amber-400 hover:text-amber-300 font-semibold transition text-sm">AI Tư vấn</a>
       </div>
 
       <!-- Right auth -->
@@ -100,7 +99,6 @@
       <a href="{% url 'cinema:movie_list' %}" class="text-gray-300 hover:text-amber-400 hover:bg-gray-800 px-3 py-2 rounded-lg text-sm transition">Phim</a>
       <a href="{% url 'cinema:movie_list' %}?status=NOW_SHOWING" class="text-gray-300 hover:text-amber-400 hover:bg-gray-800 px-3 py-2 rounded-lg text-sm transition">Đang chiếu</a>
       <a href="{% url 'cinema:movie_list' %}?status=COMING_SOON" class="text-gray-300 hover:text-amber-400 hover:bg-gray-800 px-3 py-2 rounded-lg text-sm transition">Sắp chiếu</a>
-      <a href="{% url 'ai_chatbot:chat_page' %}" class="text-amber-300 hover:text-amber-200 hover:bg-gray-800 px-3 py-2 rounded-lg text-sm transition">AI Tư vấn</a>
     </div>
   </div>
 </nav>
@@ -129,9 +127,6 @@
   {% block content %}{% endblock %}
 </main>
 
-{% if request.resolver_match and request.resolver_match.namespace == 'cinema' %}
-  {% include 'ai_chatbot/partials/floating_widget.html' %}
-{% endif %}
 
 <!-- ═══════════════════════════════════ FOOTER ═══════════════════════════════════ -->
 <footer class="bg-gray-900 border-t border-gray-800 mt-16">
@@ -183,5 +178,9 @@ setTimeout(() => {
 }, 5000);
 </script>
 {% block extra_js %}{% endblock %}
+
+<!-- AI Chatbot Widget -->
+<link rel="stylesheet" href="/static/ai_chatbot/chatbot.css" />
+<script src="/static/ai_chatbot/chatbot.js"></script>
 </body>
 </html>

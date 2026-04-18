@@ -140,3 +140,11 @@ VNPAY_TMN_CODE = config('VNPAY_TMN_CODE', default='')
 VNPAY_HASH_SECRET = config('VNPAY_HASH_SECRET', default='')
 VNPAY_LOCALE = config('VNPAY_LOCALE', default='vn')
 VNPAY_BANK_CODE = config('VNPAY_BANK_CODE', default='')
+
+# AI Chatbot / Ollama settings
+OLLAMA_BASE_URL = config('OLLAMA_BASE_URL', default='http://localhost:11434')
+OLLAMA_MODEL = config('OLLAMA_MODEL', default='gemma3:4b')
+OLLAMA_TIMEOUT_SECONDS = config('OLLAMA_TIMEOUT_SECONDS', default=30, cast=int)
+CHATBOT_USE_LLM = config('CHATBOT_USE_LLM', default=False, cast=bool)
+CHATBOT_MAX_HISTORY = config('CHATBOT_MAX_HISTORY', default=6, cast=int)
+CHATBOT_SESSION_EXPIRE_HOURS = config('CHATBOT_SESSION_EXPIRE_HOURS', default=24, cast=int)

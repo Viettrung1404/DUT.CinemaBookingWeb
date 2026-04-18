@@ -1,107 +1,137 @@
+"""
+AI Chatbot views — API endpoints cho chat widget.
+"""
+
 import json
-import time
+import uuid
 
-from django.http import JsonResponse, StreamingHttpResponse
-from django.shortcuts import render
-from django.views.decorators.http import require_GET, require_http_methods
+from django.http import JsonResponse
+from django.views import View
+from django.views.decorators.csrf import csrf_exempt
+from django.utils.decorators import method_decorator
 
-from .memory import ConversationMemory
-from .services import ChatService
-
-
-def _serialize_payload(payload):
-    return {
-        'reply': payload.reply,
-        'intent': payload.intent,
-        'confidence': payload.confidence,
-        'entities': payload.entities,
-        'movies': payload.movies,
-        'showtimes': payload.showtimes,
-        'actions': payload.actions,
-        'llm_debug': payload.llm_debug,
-        'needs_clarification': payload.needs_clarification,
-    }
+from .models import ChatSession
+from .services.chat_service import ChatService
+from cinema.models import Showtime
 
 
-def _sse_event(event: str, data: dict) -> str:
-    return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+@method_decorator(csrf_exempt, name='dispatch')
+class ChatAPIView(View):
+    """POST /chatbot/api/chat/ — xử lý tin nhắn chat."""
+
+    def post(self, request):
+        try:
+            body = json.loads(request.body)
+        except (json.JSONDecodeError, ValueError):
+            return JsonResponse({"error": "Invalid JSON"}, status=400)
+
+        message = body.get("message", "").strip()
+        if not message:
+            return JsonResponse({"error": "Message is required"}, status=400)
+
+        if len(message) > 500:
+            return JsonResponse({"error": "Message too long (max 500 chars)"}, status=400)
+
+        session_key = body.get("session_key", "")
+
+        # Tìm hoặc tạo session
+        session = self._get_or_create_session(request, session_key)
+
+        # Xử lý message
+        user = request.user if request.user.is_authenticated else None
+        service = ChatService(session=session, user=user)
+        result = service.handle(message)
+
+        result["session_key"] = str(session.session_key)
+        return JsonResponse(result)
+
+    def _get_or_create_session(self, request, session_key: str) -> ChatSession:
+        """Tìm session hiện có hoặc tạo mới."""
+        user = request.user if request.user.is_authenticated else None
+
+        if session_key:
+            try:
+                session = ChatSession.objects.get(session_key=session_key)
+                # Cập nhật user nếu đã đăng nhập
+                if user and not session.user:
+                    session.user = user
+                    session.save(update_fields=['user'])
+                return session
+            except ChatSession.DoesNotExist:
+                pass
+
+        # Tạo session mới
+        return ChatSession.objects.create(
+            session_key=str(uuid.uuid4()),
+            user=user,
+        )
 
 
-@require_GET
-def chat_page(request):
-    return render(request, 'ai_chatbot/chat.html')
+class ChatHistoryView(View):
+    """GET /chatbot/api/history/?session_key=... — lấy lịch sử chat."""
 
+    def get(self, request):
+        session_key = request.GET.get("session_key", "")
+        if not session_key:
+            return JsonResponse({"messages": []})
 
-@require_http_methods(['POST'])
-def chat_api(request):
-    try:
-        body = json.loads(request.body.decode('utf-8'))
-    except json.JSONDecodeError:
-        return JsonResponse({'error': 'Invalid JSON body'}, status=400)
+        try:
+            session = ChatSession.objects.get(session_key=session_key)
+        except ChatSession.DoesNotExist:
+            return JsonResponse({"messages": []})
 
-    message = (body.get('message') or '').strip()
-    if not message:
-        return JsonResponse({'error': 'Message is required'}, status=400)
+        messages = list(session.messages.order_by('created_at').values(
+            'role', 'content', 'intent', 'created_at', 'entities'
+        )[:50])
 
-    memory = ConversationMemory(request)
-    state = memory.load()
+        showtime_ids = []
+        for message in messages:
+            entities = message.get('entities') or {}
+            showtimes = entities.get('showtimes') or []
+            for item in showtimes:
+                sid = item.get('id')
+                if sid:
+                    showtime_ids.append(sid)
 
-    service = ChatService()
-    payload = service.handle(
-        message=message,
-        state=state,
-        user=request.user if request.user.is_authenticated else None,
-    )
+        showtime_map = {}
+        if showtime_ids:
+            showtime_map = {
+                s.id: s
+                for s in Showtime.objects.filter(id__in=set(showtime_ids))
+            }
 
-    memory.save(payload.state)
-    return JsonResponse(_serialize_payload(payload))
+        return JsonResponse({
+            "messages": [
+                {
+                    "role": m['role'],
+                    "content": m['content'],
+                    "intent": m['intent'],
+                    "time": m['created_at'].strftime('%H:%M'),
+                    "showtimes": self._format_history_showtimes(
+                        m.get('entities') or {},
+                        showtime_map,
+                    ),
+                }
+                for m in messages
+            ]
+        })
 
+    @staticmethod
+    def _format_history_showtimes(entities: dict, showtime_map: dict) -> list[dict] | None:
+        showtimes = entities.get('showtimes') or []
+        if not showtimes:
+            return None
 
-@require_GET
-def chat_stream_api(request):
-    message = (request.GET.get('message') or '').strip()
-    if not message:
-        return JsonResponse({'error': 'Message is required'}, status=400)
-
-    memory = ConversationMemory(request)
-    state = memory.load()
-
-    service = ChatService()
-    payload = service.handle(
-        message=message,
-        state=state,
-        user=request.user if request.user.is_authenticated else None,
-    )
-    memory.save(payload.state)
-    serialized = _serialize_payload(payload)
-
-    def stream_events():
-        yield _sse_event('status', {'state': 'started'})
-
-        words = (payload.reply or '').split()
-        if not words:
-            yield _sse_event('chunk', {'text': ''})
-        else:
-            chunk_words: list[str] = []
-            for word in words:
-                chunk_words.append(word)
-                if len(chunk_words) >= 3:
-                    yield _sse_event('chunk', {'text': ' '.join(chunk_words) + ' '})
-                    chunk_words = []
-                    time.sleep(0.03)
-            if chunk_words:
-                yield _sse_event('chunk', {'text': ' '.join(chunk_words)})
-
-        yield _sse_event('payload', serialized)
-        yield _sse_event('done', {'ok': True})
-
-    response = StreamingHttpResponse(stream_events(), content_type='text/event-stream')
-    response['Cache-Control'] = 'no-cache'
-    response['X-Accel-Buffering'] = 'no'
-    return response
-
-
-@require_http_methods(['POST'])
-def reset_chat_memory(request):
-    ConversationMemory(request).reset()
-    return JsonResponse({'status': 'ok'})
+        result = []
+        for item in showtimes:
+            sid = item.get('id')
+            showtime = showtime_map.get(sid)
+            if not showtime or not showtime.is_bookable:
+                continue
+            available_seats = item.get('available_seats')
+            if available_seats is None or available_seats <= 0:
+                continue
+            updated = dict(item)
+            updated['is_bookable'] = True
+            result.append(updated)
+        return result
