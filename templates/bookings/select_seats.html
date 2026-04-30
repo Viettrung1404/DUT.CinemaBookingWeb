@@ -70,6 +70,20 @@
             font-size: 8px;
         }
     }
+
+    .seat-viewer-canvas canvas {
+        width: 100% !important;
+        height: 100% !important;
+        display: block;
+    }
+
+    .seat-viewer-grab {
+        cursor: grab;
+    }
+
+    .seat-viewer-grabbing {
+        cursor: grabbing;
+    }
 </style>
 {% endblock %}
 
@@ -144,6 +158,13 @@
     <form method="post">
         {% csrf_token %}
         <input type="hidden" name="selected_seats" id="selected_seats_input" value="" />
+
+        <div class="flex justify-end mb-4">
+            <button type="button" id="open-seat-viewer-btn"
+                class="bg-gray-800 hover:bg-gray-700 text-gray-100 font-semibold px-4 py-2 rounded-xl transition border border-gray-700">
+                Góc nhìn thực tế
+            </button>
+        </div>
 
         <div class="overflow-x-auto cinema-scrollbar pb-4">
             <div class="flex justify-center">
@@ -222,14 +243,69 @@
         </div>
         <div class="h-24"></div><!-- bottom spacer -->
     </form>
+
+    <!-- Seat Viewer Modal -->
+    <div id="seat-viewer-modal" class="fixed inset-0 z-50 hidden" aria-hidden="true">
+        <div class="absolute inset-0 bg-black/70" data-seat-viewer-close></div>
+        <div class="relative h-full w-full overflow-y-auto">
+            <div class="min-h-full flex items-center justify-center px-4 sm:px-6 lg:px-8 py-8">
+                <div class="w-full max-w-6xl bg-gray-900 border border-gray-800 rounded-2xl overflow-hidden shadow-2xl">
+                    <div class="flex items-center justify-between px-4 sm:px-5 py-4 border-b border-gray-800">
+                        <div>
+                            <h2 class="text-lg font-bold text-white">Góc nhìn thực tế</h2>
+                            <p class="text-xs text-gray-500 mt-0.5">Kéo để xoay góc nhìn (tối đa ~180° phía trước)</p>
+                        </div>
+                        <button type="button" id="close-seat-viewer-btn"
+                            class="text-gray-400 hover:text-white transition rounded-lg p-2" aria-label="Đóng">
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                            </svg>
+                        </button>
+                    </div>
+
+                    <div class="p-4 sm:p-5 grid grid-cols-1 lg:grid-cols-3 gap-4">
+                        <div class="lg:col-span-2">
+                            <div id="seat-viewer-canvas"
+                                class="seat-viewer-canvas seat-viewer-grab w-full h-[340px] sm:h-[420px] lg:h-[520px] bg-gray-950 rounded-xl border border-gray-800 overflow-hidden">
+                            </div>
+                        </div>
+
+                        <div class="space-y-4">
+                            <div class="bg-gray-950 border border-gray-800 rounded-xl p-4">
+                                <label for="seat-viewer-seat-select" class="text-xs text-gray-400 font-semibold">Chọn ghế</label>
+                                <select id="seat-viewer-seat-select"
+                                    class="mt-2 w-full bg-gray-900 border border-gray-800 rounded-lg px-3 py-2 text-sm text-gray-200 focus:outline-none focus:ring-2 focus:ring-amber-500">
+                                </select>
+                            </div>
+
+                            <div class="bg-gray-950 border border-gray-800 rounded-xl p-4">
+                                <h3 class="font-semibold text-white">Đánh giá ghế</h3>
+                                <div class="mt-2 text-sm text-gray-400 space-y-2">
+                                    <p class="text-gray-300 font-semibold" id="seat-viewer-seat-title">—</p>
+                                    <p id="seat-viewer-rating">—</p>
+                                    <p class="text-xs text-gray-500" id="seat-viewer-metrics">—</p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                </div>
+            </div>
+        </div>
+    </div>
 </div>
 {% endblock %}
 
 {% block extra_js %}
 {{ selected_ids|json_script:"selected-ids-data" }}
+{{ seat_view_data|json_script:"seat-view-data" }}
+{{ hall_view_meta|json_script:"hall-view-meta-data" }}
 <script>
     const selectedIds = new Set(JSON.parse(document.getElementById('selected-ids-data').textContent || '[]'));
     const maxSeats = 8;
+
+    // expose to other scripts (e.g. seat viewer)
+    window.__cinemaxSelectedIds = selectedIds;
 
     // normalize color strings (accepts '#rrggbb', 'rrggbb', '#rgb', 'rgb')
     function normalizeColor(raw) {
@@ -345,5 +421,444 @@
         btn.disabled = count === 0;
         panel.style.display = count > 0 ? 'block' : 'none';
     }
+</script>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js"></script>
+<script>
+    (function () {
+        const modal = document.getElementById('seat-viewer-modal');
+        const openBtn = document.getElementById('open-seat-viewer-btn');
+        const closeBtn = document.getElementById('close-seat-viewer-btn');
+        const canvasHost = document.getElementById('seat-viewer-canvas');
+        const seatSelect = document.getElementById('seat-viewer-seat-select');
+        const seatTitleEl = document.getElementById('seat-viewer-seat-title');
+        const ratingEl = document.getElementById('seat-viewer-rating');
+        const metricsEl = document.getElementById('seat-viewer-metrics');
+
+        const seatViewData = JSON.parse(document.getElementById('seat-view-data')?.textContent || '[]');
+        const hallViewMeta = JSON.parse(document.getElementById('hall-view-meta-data')?.textContent || '{}');
+
+        if (!modal || !openBtn || !closeBtn || !canvasHost || !seatSelect) return;
+        if (!Array.isArray(seatViewData) || seatViewData.length === 0) {
+            openBtn.disabled = true;
+            openBtn.classList.add('opacity-60', 'cursor-not-allowed');
+            return;
+        }
+
+        const VIEW = {
+            seatSpacingX: 0.56,
+            rowSpacingZ: 1.00,
+            firstRowDistance: 4.0,
+            rowRise: 0.12,
+            eyeHeight: 1.15,
+            screenCenterY: 3.0,
+            screenHeight: 3.4,
+        };
+
+        const grid = (() => {
+            let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+            for (const s of seatViewData) {
+                if (typeof s.grid_x !== 'number' || typeof s.grid_y !== 'number') continue;
+                minX = Math.min(minX, s.grid_x);
+                maxX = Math.max(maxX, s.grid_x);
+                minY = Math.min(minY, s.grid_y);
+                maxY = Math.max(maxY, s.grid_y);
+            }
+            if (!isFinite(minX) || !isFinite(minY)) {
+                minX = 0; maxX = 0; minY = 0; maxY = 0;
+            }
+            const cols = (maxX - minX + 1);
+            const rows = (maxY - minY + 1);
+            return {
+                minX, maxX, minY, maxY,
+                cols, rows,
+                centerX: (minX + maxX) / 2,
+            };
+        })();
+
+        const seatById = new Map(seatViewData.map(s => [Number(s.id), s]));
+
+        function getSeatWorldPos(seat) {
+            const x = (seat.grid_x - grid.centerX) * VIEW.seatSpacingX;
+            const rowIndex = (seat.grid_y - grid.minY);
+            const z = VIEW.firstRowDistance + rowIndex * VIEW.rowSpacingZ;
+            const y = rowIndex * VIEW.rowRise;
+            return { x, y, z, rowIndex };
+        }
+
+        function clamp(v, min, max) {
+            return Math.max(min, Math.min(max, v));
+        }
+
+        function deg(rad) {
+            return Math.round((rad * 180 / Math.PI) * 10) / 10;
+        }
+
+        function computeSeatEvaluation(seat) {
+            const pos = getSeatWorldPos(seat);
+            const screenX = 0;
+            const screenY = VIEW.screenCenterY;
+            const screenZ = 0;
+
+            const camX = pos.x;
+            const camY = pos.y + VIEW.eyeHeight;
+            const camZ = pos.z;
+
+            const dx = screenX - camX;
+            const dy = screenY - camY;
+            const dz = screenZ - camZ;
+            const distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
+
+            const horizontalDistance = Math.sqrt(dx * dx + dz * dz);
+            const horizontalAngle = Math.atan2(Math.abs(dx), Math.abs(dz));
+            const rowRatio = grid.rows > 1 ? (pos.rowIndex / (grid.rows - 1)) : 0;
+
+            // heuristic score (0..10)
+            const sidePenalty = clamp(deg(horizontalAngle) / 30, 0, 1) * 3.2;
+            const frontPenalty = rowRatio < 0.12 ? 2.6 : 0;
+            const backPenalty = rowRatio > 0.85 ? 1.8 : 0;
+            const midRowPenalty = Math.abs(rowRatio - 0.55) * 6.0;
+
+            let score = 10 - sidePenalty - frontPenalty - backPenalty - midRowPenalty;
+            score = clamp(Math.round(score * 10) / 10, 0, 10);
+
+            let label = 'Trung bình';
+            if (score >= 8.5) label = 'Rất tốt';
+            else if (score >= 7.0) label = 'Tốt';
+            else if (score >= 5.5) label = 'Tạm ổn';
+            else label = 'Kém';
+
+            let note = '';
+            if (rowRatio < 0.12) note = 'Khá gần màn hình, có thể mỏi cổ.';
+            else if (rowRatio > 0.85) note = 'Hơi xa màn hình, chi tiết có thể nhỏ.';
+            else if (deg(horizontalAngle) > 18) note = 'Lệch nhiều so với trung tâm, góc nhìn xiên.';
+            else note = 'Góc nhìn và khoảng cách tương đối cân bằng.';
+
+            const booked = seat.is_booked ? ' • Đã đặt' : '';
+            const wheelchair = seat.is_wheelchair ? ' • Ghế xe lăn' : '';
+            const category = seat.category ? ` • ${seat.category}` : '';
+
+            return {
+                score,
+                label,
+                note,
+                metaLine: `${seat.name}${category}${booked}${wheelchair}`,
+                metricsLine: `Khoảng cách ước tính tới màn hình: ${Math.round(distance * 10) / 10}m • Lệch tâm: ${deg(horizontalAngle)}°`,
+            };
+        }
+
+        // Build seat select options once
+        (function populateSeatSelect() {
+            const seats = seatViewData
+                .filter(s => !s.is_aisle && s.is_active !== false)
+                .slice()
+                .sort((a, b) => (a.grid_y - b.grid_y) || (a.grid_x - b.grid_x) || (a.id - b.id));
+
+            seatSelect.innerHTML = '';
+            for (const s of seats) {
+                const opt = document.createElement('option');
+                opt.value = String(s.id);
+                opt.textContent = `${s.name}${s.is_booked ? ' (Đã đặt)' : ''}`;
+                seatSelect.appendChild(opt);
+            }
+        })();
+
+        const viewer = {
+            initialized: false,
+            running: false,
+            rafId: null,
+            renderer: null,
+            scene: null,
+            camera: null,
+            seatMeshes: new Map(),
+            currentSeatId: null,
+            screenTarget: null,
+            yaw: 0,
+            pitch: 0,
+            baseYaw: 0,
+            basePitch: 0,
+            yawMin: 0,
+            yawMax: 0,
+            pitchMin: 0,
+            pitchMax: 0,
+            dragging: false,
+            lastX: 0,
+            lastY: 0,
+        };
+
+        function initViewerIfNeeded() {
+            if (viewer.initialized) return true;
+
+            if (!window.THREE) {
+                canvasHost.innerHTML = `
+                    <div class="h-full w-full flex items-center justify-center text-sm text-gray-400">
+                        Không tải được mô phỏng 3D (thiếu Three.js). Vui lòng kiểm tra kết nối mạng.
+                    </div>`;
+                return false;
+            }
+
+            const { THREE } = window;
+
+            const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+            renderer.setClearColor(0x030712, 1);
+            canvasHost.innerHTML = '';
+            canvasHost.appendChild(renderer.domElement);
+
+            const scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x030712);
+
+            const camera = new THREE.PerspectiveCamera(70, 1, 0.1, 200);
+
+            const ambient = new THREE.AmbientLight(0xffffff, 0.45);
+            scene.add(ambient);
+
+            const dir = new THREE.DirectionalLight(0xffffff, 0.65);
+            dir.position.set(8, 10, 8);
+            scene.add(dir);
+
+            // Floor
+            const roomWidth = grid.cols * VIEW.seatSpacingX + 4;
+            const roomDepth = VIEW.firstRowDistance + (grid.rows * VIEW.rowSpacingZ) + 6;
+            const floorGeo = new THREE.PlaneGeometry(roomWidth, roomDepth);
+            const floorMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 1, metalness: 0 });
+            const floor = new THREE.Mesh(floorGeo, floorMat);
+            floor.rotation.x = -Math.PI / 2;
+            floor.position.set(0, 0, roomDepth / 2 - 2);
+            scene.add(floor);
+
+            // Screen (emissive)
+            const screenWidth = Math.max(4.5, Math.min(roomWidth * 0.9, 12));
+            const screenGeo = new THREE.PlaneGeometry(screenWidth, VIEW.screenHeight);
+            const screenMat = new THREE.MeshStandardMaterial({
+                color: 0xf9fafb,
+                emissive: 0xf9fafb,
+                emissiveIntensity: 0.9,
+                roughness: 0.2,
+                metalness: 0.0,
+            });
+            const screen = new THREE.Mesh(screenGeo, screenMat);
+            screen.position.set(0, VIEW.screenCenterY, 0);
+            scene.add(screen);
+
+            const screenLight = new THREE.PointLight(0xffffff, 1.4, 60, 2);
+            screenLight.position.set(0, VIEW.screenCenterY, 0.5);
+            scene.add(screenLight);
+
+            // Seats
+            const seatCushionGeo = new THREE.BoxGeometry(0.48, 0.12, 0.48);
+            const seatBackGeo = new THREE.BoxGeometry(0.48, 0.34, 0.12);
+
+            const defaultSeatMat = new THREE.MeshStandardMaterial({ color: 0x374151, roughness: 0.9, metalness: 0.05 });
+            const bookedSeatMat = new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.95, metalness: 0.02 });
+
+            for (const s of seatViewData) {
+                if (!s || s.is_active === false) continue;
+                if (s.is_aisle) continue;
+                const pos = getSeatWorldPos(s);
+
+                const seatGroup = new THREE.Group();
+                seatGroup.position.set(pos.x, pos.y, pos.z);
+
+                let mat = defaultSeatMat;
+                const rawColor = typeof s.color === 'string' ? normalizeColor(s.color) : null;
+                if (s.is_booked) {
+                    mat = bookedSeatMat;
+                } else if (rawColor) {
+                    try {
+                        mat = new THREE.MeshStandardMaterial({ color: new THREE.Color(rawColor), roughness: 0.9, metalness: 0.05 });
+                    } catch (e) {
+                        mat = defaultSeatMat;
+                    }
+                }
+
+                const cushion = new THREE.Mesh(seatCushionGeo, mat);
+                cushion.position.set(0, 0.28, 0);
+                seatGroup.add(cushion);
+
+                const back = new THREE.Mesh(seatBackGeo, mat);
+                back.position.set(0, 0.52, -0.18);
+                seatGroup.add(back);
+
+                scene.add(seatGroup);
+                viewer.seatMeshes.set(Number(s.id), seatGroup);
+            }
+
+            viewer.renderer = renderer;
+            viewer.scene = scene;
+            viewer.camera = camera;
+            viewer.screenTarget = new THREE.Vector3(0, VIEW.screenCenterY, 0);
+            viewer.initialized = true;
+            updateViewerSize();
+
+            // Input handling (drag to look)
+            function getClientXY(evt) {
+                if (evt.touches && evt.touches.length) {
+                    return { x: evt.touches[0].clientX, y: evt.touches[0].clientY };
+                }
+                return { x: evt.clientX, y: evt.clientY };
+            }
+
+            function onDown(evt) {
+                if (!viewer.running) return;
+                viewer.dragging = true;
+                const p = getClientXY(evt);
+                viewer.lastX = p.x;
+                viewer.lastY = p.y;
+                canvasHost.classList.add('seat-viewer-grabbing');
+                canvasHost.classList.remove('seat-viewer-grab');
+                evt.preventDefault?.();
+            }
+
+            function onMove(evt) {
+                if (!viewer.dragging) return;
+                const p = getClientXY(evt);
+                const dx = p.x - viewer.lastX;
+                const dy = p.y - viewer.lastY;
+                viewer.lastX = p.x;
+                viewer.lastY = p.y;
+
+                const sensitivity = 0.004;
+                viewer.yaw = clamp(viewer.yaw - dx * sensitivity, viewer.yawMin, viewer.yawMax);
+                viewer.pitch = clamp(viewer.pitch - dy * sensitivity, viewer.pitchMin, viewer.pitchMax);
+                viewer.camera.rotation.set(viewer.pitch, viewer.yaw, 0, 'YXZ');
+                evt.preventDefault?.();
+            }
+
+            function onUp() {
+                viewer.dragging = false;
+                canvasHost.classList.remove('seat-viewer-grabbing');
+                canvasHost.classList.add('seat-viewer-grab');
+            }
+
+            canvasHost.addEventListener('mousedown', onDown);
+            window.addEventListener('mousemove', onMove);
+            window.addEventListener('mouseup', onUp);
+
+            canvasHost.addEventListener('touchstart', onDown, { passive: false });
+            window.addEventListener('touchmove', onMove, { passive: false });
+            window.addEventListener('touchend', onUp);
+
+            return true;
+        }
+
+        function updateViewerSize() {
+            if (!viewer.initialized) return;
+            const w = canvasHost.clientWidth;
+            const h = canvasHost.clientHeight;
+            if (!w || !h) return;
+            viewer.camera.aspect = w / h;
+            viewer.camera.updateProjectionMatrix();
+            viewer.renderer.setSize(w, h, false);
+        }
+
+        function setViewSeat(seatId) {
+            const seat = seatById.get(Number(seatId));
+            if (!seat) return;
+
+            const evalResult = computeSeatEvaluation(seat);
+            seatTitleEl.textContent = evalResult.metaLine;
+            ratingEl.textContent = `${evalResult.label} — ${evalResult.score}/10. ${evalResult.note}`;
+            metricsEl.textContent = evalResult.metricsLine;
+
+            if (!viewer.initialized) return;
+            const { THREE } = window;
+            const pos = getSeatWorldPos(seat);
+            const camPos = new THREE.Vector3(pos.x, pos.y + VIEW.eyeHeight, pos.z + 0.05);
+            viewer.camera.position.copy(camPos);
+
+            const dir = new THREE.Vector3().subVectors(viewer.screenTarget, camPos).normalize();
+            viewer.baseYaw = Math.atan2(-dir.x, -dir.z);
+            viewer.basePitch = Math.asin(clamp(dir.y, -1, 1));
+
+            viewer.yawMin = viewer.baseYaw - Math.PI / 2;
+            viewer.yawMax = viewer.baseYaw + Math.PI / 2;
+
+            const pitchBandUp = Math.PI / 5;   // ~36° up
+            const pitchBandDown = Math.PI / 7; // ~25° down
+            viewer.pitchMin = clamp(viewer.basePitch - pitchBandDown, -Math.PI / 2 + 0.05, Math.PI / 2 - 0.05);
+            viewer.pitchMax = clamp(viewer.basePitch + pitchBandUp, -Math.PI / 2 + 0.05, Math.PI / 2 - 0.05);
+
+            viewer.yaw = clamp(viewer.baseYaw, viewer.yawMin, viewer.yawMax);
+            viewer.pitch = clamp(viewer.basePitch, viewer.pitchMin, viewer.pitchMax);
+            viewer.camera.rotation.set(viewer.pitch, viewer.yaw, 0, 'YXZ');
+
+            viewer.currentSeatId = Number(seatId);
+        }
+
+        function startRenderLoop() {
+            if (!viewer.initialized || viewer.running) return;
+            viewer.running = true;
+            const loop = () => {
+                if (!viewer.running) return;
+                viewer.renderer.render(viewer.scene, viewer.camera);
+                viewer.rafId = requestAnimationFrame(loop);
+            };
+            viewer.rafId = requestAnimationFrame(loop);
+        }
+
+        function stopRenderLoop() {
+            viewer.running = false;
+            if (viewer.rafId) {
+                cancelAnimationFrame(viewer.rafId);
+                viewer.rafId = null;
+            }
+        }
+
+        function openModal() {
+            modal.classList.remove('hidden');
+            modal.setAttribute('aria-hidden', 'false');
+            document.body.classList.add('overflow-hidden');
+
+            // choose initial seat: selected seat (if any), else dropdown first option
+            const selectedSet = window.__cinemaxSelectedIds instanceof Set ? window.__cinemaxSelectedIds : null;
+            let initialSeatId = null;
+            if (selectedSet && selectedSet.size) {
+                initialSeatId = [...selectedSet][0];
+            } else {
+                initialSeatId = Number(seatSelect.value || seatSelect.options?.[0]?.value);
+            }
+            if (!initialSeatId) initialSeatId = Number(seatSelect.options?.[0]?.value);
+            if (initialSeatId) seatSelect.value = String(initialSeatId);
+
+            const ok = initViewerIfNeeded();
+            updateViewerSize();
+            if (ok && initialSeatId) {
+                setViewSeat(initialSeatId);
+                startRenderLoop();
+            } else {
+                // still show evaluation text even if 3D fails
+                if (initialSeatId) setViewSeat(initialSeatId);
+            }
+        }
+
+        function closeModal() {
+            stopRenderLoop();
+            modal.classList.add('hidden');
+            modal.setAttribute('aria-hidden', 'true');
+            document.body.classList.remove('overflow-hidden');
+        }
+
+        openBtn.addEventListener('click', openModal);
+        closeBtn.addEventListener('click', closeModal);
+        modal.querySelectorAll('[data-seat-viewer-close]').forEach(el => {
+            el.addEventListener('click', closeModal);
+        });
+
+        seatSelect.addEventListener('change', () => {
+            const seatId = Number(seatSelect.value);
+            setViewSeat(seatId);
+        });
+
+        window.addEventListener('resize', () => {
+            if (modal.classList.contains('hidden')) return;
+            updateViewerSize();
+        });
+
+        window.addEventListener('keydown', (e) => {
+            if (e.key !== 'Escape') return;
+            if (!modal.classList.contains('hidden')) closeModal();
+        });
+    })();
 </script>
 {% endblock %}

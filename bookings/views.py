@@ -98,6 +98,33 @@ def select_seats(request, showtime_id):
     session_key = f'sel_seats_{showtime_id}'
     selected_ids = _normalize_seat_ids(request.session.get(session_key, []))
 
+    hall_seats = list(
+        Seat.objects.filter(hall=showtime.hall, is_active=True)
+        .select_related('category')
+        .order_by('grid_y', 'grid_x', 'id')
+    )
+    seat_view_data = [
+        {
+            'id': seat.id,
+            'name': seat.display_name,
+            'row_label': seat.row_label,
+            'seat_number': seat.seat_number,
+            'grid_x': seat.grid_x,
+            'grid_y': seat.grid_y,
+            'is_aisle': seat.is_aisle,
+            'is_wheelchair': seat.is_wheelchair,
+            'category': seat.category.name,
+            'color': seat.category.color_code,
+            'is_booked': seat.id in booked_ids,
+        }
+        for seat in hall_seats
+    ]
+    hall_view_meta = {
+        'rows': showtime.hall.rows,
+        'columns': showtime.hall.columns,
+        'screen_type': showtime.hall.screen_type,
+    }
+
     if request.method == 'POST':
         raw = request.POST.get('selected_seats', '')
         ids = list(dict.fromkeys(int(i) for i in raw.split(',') if i.strip().isdigit()))
@@ -131,6 +158,8 @@ def select_seats(request, showtime_id):
         'booked_ids': booked_ids,
         'selected_ids': selected_ids,
         'seat_categories': seat_categories,
+        'seat_view_data': seat_view_data,
+        'hall_view_meta': hall_view_meta,
     })
 
 
