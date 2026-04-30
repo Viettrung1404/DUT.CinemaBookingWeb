@@ -231,26 +231,85 @@
     const selectedIds = new Set(JSON.parse(document.getElementById('selected-ids-data').textContent || '[]'));
     const maxSeats = 8;
 
+    // normalize color strings (accepts '#rrggbb', 'rrggbb', '#rgb', 'rgb')
+    function normalizeColor(raw) {
+        if (!raw) return null;
+        let c = raw.trim();
+        if (!c) return null;
+        if (c.startsWith('#')) {
+            if (c.length === 4) {
+                // expand #rgb -> #rrggbb
+                c = '#' + c[1] + c[1] + c[2] + c[2] + c[3] + c[3];
+            }
+            return c;
+        }
+        // 6-digit hex without '#'
+        if (/^[0-9a-fA-F]{6}$/.test(c)) return '#' + c;
+        if (/^[0-9a-fA-F]{3}$/.test(c)) return '#' + c.split('').map(ch => ch + ch).join('');
+        return c; // fallback (named color or rgb())
+    }
+
+    function hexToRgba(hex, alpha) {
+        try {
+            if (!hex) return null;
+            if (hex.startsWith('rgb')) {
+                // already rgb/rgba
+                return hex.replace(/rgba?\(([^)]+)\)/, `rgba($1, ${alpha})`);
+            }
+            const h = normalizeColor(hex);
+            if (!h) return null;
+            const hh = h.replace('#', '');
+            const r = parseInt(hh.substring(0, 2), 16);
+            const g = parseInt(hh.substring(2, 4), 16);
+            const b = parseInt(hh.substring(4, 6), 16);
+            return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+        } catch (e) {
+            return hex;
+        }
+    }
+
+    // Apply legend colors robustly
     document.querySelectorAll('.legend-cat-color').forEach((chip) => {
-        const color = chip.dataset.color;
+        const raw = chip.dataset.color;
+        const color = normalizeColor(raw);
         if (!color) return;
         chip.style.borderColor = color;
-        chip.style.backgroundColor = `${color}20`;
+        chip.style.backgroundColor = hexToRgba(color, 0.12);
     });
 
-    // Initialize
+    // Initialize seat buttons and apply category color indicators
     document.querySelectorAll('[data-seat-id]').forEach(btn => {
         const id = parseInt(btn.dataset.seatId);
         if (selectedIds.has(id)) btn.classList.add('selected');
+        const raw = btn.dataset.color;
+        const color = normalizeColor(raw);
+        if (!color) return;
+        // subtle border for available seats
+        if (btn.classList.contains('available') && !btn.classList.contains('selected')) {
+            btn.style.borderColor = color;
+        }
+        // when selected, prefer category color as background
+        if (btn.classList.contains('selected')) {
+            btn.style.backgroundColor = hexToRgba(color, 1);
+            btn.style.borderColor = color;
+            btn.style.color = '#111827';
+        }
     });
+
     updatePanel();
 
     function toggleSeat(btn) {
         const id = parseInt(btn.dataset.seatId);
+        const raw = btn.dataset.color;
+        const color = normalizeColor(raw);
         if (selectedIds.has(id)) {
             selectedIds.delete(id);
             btn.classList.remove('selected');
             btn.classList.add('available');
+            // reset inline styles to let CSS handle available state
+            btn.style.backgroundColor = '';
+            if (color) btn.style.borderColor = color;
+            btn.style.color = '';
         } else {
             if (selectedIds.size >= maxSeats) {
                 alert(`Bạn chỉ có thể chọn tối đa ${maxSeats} ghế một lần.`);
@@ -259,6 +318,11 @@
             selectedIds.add(id);
             btn.classList.add('selected');
             btn.classList.remove('available');
+            if (color) {
+                btn.style.backgroundColor = hexToRgba(color, 1);
+                btn.style.borderColor = color;
+                btn.style.color = '#111827';
+            }
         }
         updatePanel();
     }
