@@ -151,8 +151,12 @@ class Seat(models.Model):
         return f"{self.hall} — {self.row_label}{self.seat_number}"
 
     @property
+    def row_name(self):
+        return self.row_label
+
+    @property
     def display_name(self):
-        return f"{self.row_label}{self.seat_number}"
+        return f"{self.row_name}{self.seat_number}"
 
 
 # ---------------------------------------------------------------------------

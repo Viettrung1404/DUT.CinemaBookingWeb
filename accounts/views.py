@@ -36,9 +36,9 @@ def login_view(request):
         if form.is_valid():
             user = form.get_user()
             login(request, user)
-            next_url = request.GET.get('next', 'cinema:home')
+            next_url = request.GET.get('next')
             messages.success(request, f'Chào mừng trở lại, {user.display_name}!')
-            return redirect(next_url)
+            return redirect(next_url) if next_url else redirect('cinema:home')
     else:
         form = LoginForm()
     return render(request, 'accounts/login.html', {'form': form})

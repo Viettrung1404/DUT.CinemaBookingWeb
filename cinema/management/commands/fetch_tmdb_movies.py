@@ -170,14 +170,27 @@ class Command(BaseCommand):
         genres = [GENRE_MAP.get(gid, '') for gid in genre_ids if gid in GENRE_MAP]
         genre_str = ', '.join(genres[:3]) if genres else 'Phim Việt'
 
-        # Status
+        # ── Status ───────────────────────────────────────────────────────────
+        # Step 1: trust TMDB's own status field for pre-release / canceled films.
+        tmdb_status = (details.get('status') or '').strip()
+        _PRE_RELEASE = {'Rumored', 'Planned', 'In Production', 'Post Production'}
         today = date.today()
-        if release_date > today:
+
+        if tmdb_status in _PRE_RELEASE or release_date > today:
             status = Movie.Status.COMING_SOON
-        elif (today - release_date).days > 90:
-            status = Movie.Status.ENDED
         else:
-            status = Movie.Status.NOW_SHOWING
+            # Step 2: prefer the Vietnam theatrical release date when available,
+            # because `release_date` in details is the global primary release date
+            # and may differ from when the film actually played in VN cinemas.
+            vn_release = self._get_vn_release_date(details) or release_date
+
+            days_since_vn = (today - vn_release).days
+            # Vietnamese cinema runs are typically 3–6 weeks (21–42 days).
+            # Use 45 days as a conservative ceiling for NOW_SHOWING.
+            if days_since_vn > 45:
+                status = Movie.Status.ENDED
+            else:
+                status = Movie.Status.NOW_SHOWING
 
         # Rating from release_dates
         rating = self._get_rating(details)
@@ -202,7 +215,19 @@ class Command(BaseCommand):
         existing = Movie.objects.filter(title=title, release_date__year=release_date.year).first()
 
         if existing and not self.overwrite:
-            return 0, 0  # Skip
+            # Metadata stays untouched, but still fill in missing images.
+            if self.download_images:
+                poster_path   = item.get('poster_path')   or details.get('poster_path')
+                backdrop_path = item.get('backdrop_path') or details.get('backdrop_path')
+                try:
+                    self._save_poster(existing, poster_path)
+                except Exception as e:
+                    self.stderr.write(f'    ⚠ Poster error "{title}": {e}')
+                try:
+                    self._save_backdrop(existing, backdrop_path)
+                except Exception as e:
+                    self.stderr.write(f'    ⚠ Backdrop error "{title}": {e}')
+            return 0, 0  # metadata not updated
 
         if existing:
             movie = existing
@@ -228,12 +253,14 @@ class Command(BaseCommand):
 
         # Download images
         if self.download_images:
+            poster_path   = item.get('poster_path')   or details.get('poster_path')
+            backdrop_path = item.get('backdrop_path') or details.get('backdrop_path')
             try:
-                self._save_poster(movie, item.get('poster_path'))
+                self._save_poster(movie, poster_path)
             except Exception as e:
                 self.stderr.write(f'    ⚠ Poster error "{title}": {e}')
             try:
-                self._save_backdrop(movie, item.get('backdrop_path'))
+                self._save_backdrop(movie, backdrop_path)
             except Exception as e:
                 self.stderr.write(f'    ⚠ Backdrop error "{title}": {e}')
 
@@ -315,11 +342,54 @@ class Command(BaseCommand):
 
         return Movie.Rating.P  # Safe default = 'P'
 
+    def _get_vn_release_date(self, details: dict) -> date | None:
+        """Return the Vietnamese theatrical release date from TMDB release_dates[].
+
+        TMDB release type codes:
+          1 = Premiere, 2 = Theatrical (limited), 3 = Theatrical, 4 = Digital,
+          5 = Physical, 6 = TV
+        We prefer type 3 (Theatrical), then 2, then any VN date.
+        """
+        try:
+            rd_results = details.get('release_dates', {}).get('results', [])
+            if not rd_results:
+                tmdb_id = details.get('id')
+                if tmdb_id:
+                    data = self._tmdb_get(f'/movie/{tmdb_id}/release_dates', {})
+                    rd_results = (data or {}).get('results', [])
+
+            vn_entry = next(
+                (c for c in rd_results if c.get('iso_3166_1') == 'VN'), None
+            )
+            if not vn_entry:
+                return None
+
+            dates_by_type: dict[int, date] = {}
+            for rd_item in vn_entry.get('release_dates', []):
+                raw = (rd_item.get('release_date') or '')[:10]
+                rtype = rd_item.get('type', 0)
+                if raw:
+                    try:
+                        dates_by_type[rtype] = date.fromisoformat(raw)
+                    except ValueError:
+                        pass
+
+            # Prefer theatrical (type 3), then limited theatrical (type 2), then any
+            for preferred_type in (3, 2, 1, 4, 5, 6):
+                if preferred_type in dates_by_type:
+                    return dates_by_type[preferred_type]
+
+        except Exception:
+            pass
+        return None
+
     def _save_poster(self, movie: Movie, path: str | None):
         if not path:
             return
-        if movie.poster and not self.overwrite:
-            return
+        if movie.poster:
+            # Image already stored — only re-download when --overwrite is set
+            if not self.overwrite:
+                return
         url = f'{IMG_BASE_POSTER}{path}'
         r = self.session.get(url, timeout=15)
         r.raise_for_status()
@@ -329,8 +399,10 @@ class Command(BaseCommand):
     def _save_backdrop(self, movie: Movie, path: str | None):
         if not path:
             return
-        if movie.backdrop and not self.overwrite:
-            return
+        if movie.backdrop:
+            # Image already stored — only re-download when --overwrite is set
+            if not self.overwrite:
+                return
         url = f'{IMG_BASE_BACKDROP}{path}'
         r = self.session.get(url, timeout=15)
         r.raise_for_status()
