@@ -38,5 +38,37 @@
             </div>
         </form>
     </div>
+
+    <div class="mt-10">
+        <h2 class="text-xl font-bold text-white mb-4">❤️ Phim yêu thích</h2>
+
+        {% if favorite_items %}
+        <div class="grid grid-cols-2 sm:grid-cols-3 gap-4">
+            {% for fav in favorite_items %}
+            <a href="{% url 'cinema:movie_detail' fav.movie.slug %}"
+                class="group bg-gray-900 border border-gray-800 rounded-xl overflow-hidden hover:border-amber-500/50 hover:-translate-y-0.5 hover:shadow-xl hover:shadow-amber-500/10 transition-all duration-300">
+                <div class="relative aspect-[2/3] overflow-hidden bg-gray-800">
+                    {% if fav.movie.poster %}
+                    <img src="{{ fav.movie.poster.url }}" alt="{{ fav.movie.title }}"
+                        class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
+                    {% else %}
+                    <div class="w-full h-full flex items-center justify-center text-4xl">🎬</div>
+                    {% endif %}
+                </div>
+                <div class="p-3">
+                    <h3 class="font-semibold text-white text-sm leading-tight line-clamp-2 group-hover:text-amber-400 transition mb-1">
+                        {{ fav.movie.title }}
+                    </h3>
+                    <p class="text-gray-500 text-xs">{{ fav.movie.genre }}</p>
+                </div>
+            </a>
+            {% endfor %}
+        </div>
+        {% else %}
+        <div class="bg-gray-900 border border-gray-800 rounded-2xl p-6 text-gray-400 text-sm">
+            Chưa có phim nào trong danh sách yêu thích. Hãy bấm nút tim ở trang phim.
+        </div>
+        {% endif %}
+    </div>
 </div>
 {% endblock %}

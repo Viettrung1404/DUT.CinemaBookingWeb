@@ -11,6 +11,7 @@ from django.urls import reverse_lazy
 
 from .forms import RegisterForm, LoginForm, ProfileUpdateForm
 from .models import CustomUser
+from cinema.models import MovieFavorite
 
 
 def register_view(request):
@@ -60,4 +61,34 @@ def profile_view(request):
             return redirect('accounts:profile')
     else:
         form = ProfileUpdateForm(instance=request.user)
-    return render(request, 'accounts/profile.html', {'form': form})
+
+    favorite_items = (
+        MovieFavorite.objects.filter(user=request.user)
+        .select_related('movie')
+        .order_by('-created_at')
+    )
+
+    return render(
+        request,
+        'accounts/profile.html',
+        {
+            'form': form,
+            'favorite_items': favorite_items,
+        },
+    )
+
+
+@login_required
+def favorites_view(request):
+    favorite_items = (
+        MovieFavorite.objects.filter(user=request.user)
+        .select_related('movie')
+        .order_by('-created_at')
+    )
+    return render(
+        request,
+        'accounts/favorites.html',
+        {
+            'favorite_items': favorite_items,
+        },
+    )

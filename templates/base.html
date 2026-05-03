@@ -83,6 +83,7 @@
             </button>
             <div id="user-dropdown-menu" class="absolute right-0 mt-1 w-52 bg-gray-800 border border-gray-700 rounded-xl shadow-2xl z-50 py-1">
               <a href="{% url 'accounts:profile' %}" class="block px-4 py-2.5 text-sm text-gray-300 hover:bg-gray-700 hover:text-white transition rounded-t-xl">Hồ sơ của tôi</a>
+              <a href="{% url 'accounts:favorites' %}" class="block px-4 py-2.5 text-sm text-gray-300 hover:bg-gray-700 hover:text-white transition">Phim yêu thích</a>
               <a href="{% url 'bookings:my_bookings' %}" class="block px-4 py-2.5 text-sm text-gray-300 hover:bg-gray-700 hover:text-white transition">Lịch sử đặt vé</a>
               {% if user.is_staff_member %}
               <a href="{% url 'bookings:staff_dashboard' %}" class="block px-4 py-2.5 text-sm text-amber-400 hover:bg-gray-700 transition">Dashboard</a>
@@ -163,6 +164,7 @@
         {% if user.is_authenticated %}
         <ul class="space-y-2 text-sm text-gray-400">
           <li><a href="{% url 'bookings:my_bookings' %}" class="hover:text-amber-400 transition">Lịch sử đặt vé</a></li>
+          <li><a href="{% url 'accounts:favorites' %}" class="hover:text-amber-400 transition">Phim yêu thích</a></li>
           <li><a href="{% url 'accounts:profile' %}" class="hover:text-amber-400 transition">Hồ sơ</a></li>
         </ul>
         {% else %}

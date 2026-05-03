@@ -6,25 +6,146 @@ from datetime import datetime, timedelta
 
 from django.shortcuts import render, redirect, get_object_or_404
 from django.views.generic import ListView, DetailView
-from django.db.models import Q
+from django.contrib.auth.decorators import login_required
+from django.core.paginator import Paginator
+from django.db.models import Avg, Case, Count, IntegerField, Max, Q, Value, When
+from django.http import JsonResponse
+from django.template.loader import render_to_string
+from django.utils.decorators import method_decorator
+from django.views.decorators.csrf import ensure_csrf_cookie
+from django.views.decorators.http import require_GET, require_POST
 from django.utils import timezone
 
-from .models import Movie, Cinema, Showtime, SeatCategory
+from .models import Movie, Cinema, Showtime, SeatCategory, MovieFavorite, MovieReview
 
 
+REVIEWS_PER_PAGE = 5
+
+
+def _parse_positive_int(value, default=1):
+    try:
+        parsed = int((value or '').strip())
+    except (TypeError, ValueError):
+        return default
+    return parsed if parsed > 0 else default
+
+
+def _parse_star_filter(params):
+    raw = (params.get('stars') or '').strip()
+    if raw in {'1', '2', '3', '4', '5'}:
+        return int(raw)
+    return None
+
+
+def _build_review_page_links(page_obj):
+    total = page_obj.paginator.num_pages
+    current = page_obj.number
+
+    if total <= 7:
+        return list(range(1, total + 1))
+
+    window = 2
+    left = max(2, current - window)
+    right = min(total - 1, current + window)
+
+    links = [1]
+    if left > 2:
+        links.append(None)
+
+    links.extend(range(left, right + 1))
+
+    if right < total - 1:
+        links.append(None)
+    links.append(total)
+
+    result = []
+    for item in links:
+        if item is None:
+            if result and result[-1] is None:
+                continue
+            result.append(None)
+            continue
+        if item in result:
+            continue
+        result.append(item)
+    return result
+
+
+def _render_reviews_fragment(movie, request, *, stars_filter=None, page_number=1):
+    all_reviews = MovieReview.objects.filter(movie=movie)
+    summary = all_reviews.aggregate(avg=Avg('rating'), count=Count('id'), latest=Max('updated_at'))
+    avg_rating = float(summary['avg'] or 0)
+    review_count = int(summary['count'] or 0)
+    latest_updated = summary['latest']
+
+    reviews_qs = all_reviews.select_related('user', 'movie')
+
+    if stars_filter is not None:
+        reviews_qs = reviews_qs.filter(rating=stars_filter)
+
+    if request.user.is_authenticated:
+        reviews_qs = reviews_qs.annotate(
+            mine_first=Case(
+                When(user=request.user, then=Value(0)),
+                default=Value(1),
+                output_field=IntegerField(),
+            )
+        ).order_by('mine_first', '-created_at')
+    else:
+        reviews_qs = reviews_qs.order_by('-created_at')
+
+    paginator = Paginator(reviews_qs, REVIEWS_PER_PAGE)
+    page_obj = paginator.get_page(page_number)
+    page_links = _build_review_page_links(page_obj)
+
+    reviews_html = render_to_string(
+        'cinema/partials/reviews_list.html',
+        {
+            'reviews_page_obj': page_obj,
+            'reviews_page_links': page_links,
+            'stars_filter': stars_filter,
+            'star_range': range(1, 6),
+        },
+        request=request,
+    )
+
+    return {
+        'avg_rating': round(avg_rating, 1),
+        'review_count': review_count,
+        'latest_updated': latest_updated.isoformat() if latest_updated else '',
+        'stars_filter': stars_filter,
+        'page_number': page_obj.number,
+        'reviews_html': reviews_html,
+    }
+
+
+@ensure_csrf_cookie
 def home(request):
     featured = Movie.objects.filter(status=Movie.Status.NOW_SHOWING, is_featured=True, is_active=True)[:5]
     now_showing = Movie.objects.filter(status=Movie.Status.NOW_SHOWING, is_active=True).order_by('-release_date')[:8]
     coming_soon = Movie.objects.filter(status=Movie.Status.COMING_SOON, is_active=True).order_by('release_date')[:6]
     cinemas = Cinema.objects.filter(is_active=True)[:6]
+
+    favorite_movie_ids = set()
+    if request.user.is_authenticated:
+        movie_ids = {m.id for m in list(featured) + list(now_showing) + list(coming_soon)}
+        if movie_ids:
+            favorite_movie_ids = set(
+                MovieFavorite.objects.filter(
+                    user=request.user,
+                    movie_id__in=movie_ids,
+                ).values_list('movie_id', flat=True)
+            )
     return render(request, 'cinema/home.html', {
         'featured': featured,
         'now_showing': now_showing,
         'coming_soon': coming_soon,
         'cinemas': cinemas,
+        'favorite_movie_ids': favorite_movie_ids,
     })
 
 
+@method_decorator(ensure_csrf_cookie, name='dispatch')
 class MovieListView(ListView):
     model = Movie
     template_name = 'cinema/movie_list.html'
@@ -50,9 +171,23 @@ class MovieListView(ListView):
         ctx['current_status'] = self.request.GET.get('status', '')
         ctx['current_genre'] = self.request.GET.get('genre', '')
         ctx['search_q'] = self.request.GET.get('q', '')
+
+        movies = ctx.get('movies') or []
+        if self.request.user.is_authenticated and movies:
+            movie_ids = [m.id for m in movies]
+            favorite_ids = set(
+                MovieFavorite.objects.filter(
+                    user=self.request.user,
+                    movie_id__in=movie_ids,
+                ).values_list('movie_id', flat=True)
+            )
+            ctx['favorite_movie_ids'] = favorite_ids
+        else:
+            ctx['favorite_movie_ids'] = set()
         return ctx
 
 
+@method_decorator(ensure_csrf_cookie, name='dispatch')
 class MovieDetailView(DetailView):
     model = Movie
     template_name = 'cinema/movie_detail.html'
@@ -152,4 +287,158 @@ class MovieDetailView(DetailView):
         ctx['selected_cinema_id'] = selected_cinema_id
         ctx['selected_cinema_name'] = selected_cinema_name
         ctx['showtime_section_only'] = self._is_ajax()
+
+        if ctx['showtime_section_only']:
+            return ctx
+
+        ctx['star_range'] = range(1, 6)
+        if self.request.user.is_authenticated:
+            ctx['is_favorite'] = MovieFavorite.objects.filter(
+                user=self.request.user,
+                movie=self.object,
+            ).exists()
+            ctx['my_review'] = MovieReview.objects.filter(
+                user=self.request.user,
+                movie=self.object,
+            ).first()
+        else:
+            ctx['is_favorite'] = False
+            ctx['my_review'] = None
+
+        stars_filter = _parse_star_filter(self.request.GET)
+        page_number = _parse_positive_int(self.request.GET.get('page'), default=1)
+        fragment = _render_reviews_fragment(
+            self.object,
+            self.request,
+            stars_filter=stars_filter,
+            page_number=page_number,
+        )
+
+        ctx['stars_filter'] = stars_filter
+        ctx['reviews_page_number'] = fragment['page_number']
+        ctx['reviews_html'] = fragment['reviews_html']
+        ctx['review_avg_rating'] = float(fragment['avg_rating'] or 0)
+        ctx['review_count'] = int(fragment['review_count'] or 0)
         return ctx
+
+
+@login_required
+@require_POST
+def toggle_movie_favorite(request, slug):
+    movie = get_object_or_404(Movie, slug=slug, is_active=True)
+
+    favorite, created = MovieFavorite.objects.get_or_create(
+        user=request.user,
+        movie=movie,
+    )
+    if not created:
+        favorite.delete()
+        is_favorite = False
+    else:
+        is_favorite = True
+
+    return JsonResponse({'ok': True, 'is_favorite': is_favorite})
+
+
+@login_required
+@require_POST
+def submit_movie_review(request, slug):
+    movie = get_object_or_404(Movie, slug=slug, is_active=True)
+
+    rating_raw = (request.POST.get('rating') or '').strip()
+    comment = (request.POST.get('comment') or '').strip()
+
+    try:
+        rating = int(rating_raw)
+    except (TypeError, ValueError):
+        return JsonResponse({'ok': False, 'error': 'Rating không hợp lệ.'}, status=400)
+
+    if rating < 1 or rating > 5:
+        return JsonResponse({'ok': False, 'error': 'Rating phải từ 1 đến 5.'}, status=400)
+
+    if len(comment) > 2000:
+        return JsonResponse({'ok': False, 'error': 'Bình luận tối đa 2000 ký tự.'}, status=400)
+
+    review, _ = MovieReview.objects.update_or_create(
+        user=request.user,
+        movie=movie,
+        defaults={'rating': rating, 'comment': comment},
+    )
+
+    stars_filter = _parse_star_filter(request.POST)
+    page_number = _parse_positive_int(request.POST.get('page'), default=1)
+    fragment = _render_reviews_fragment(
+        movie,
+        request,
+        stars_filter=stars_filter,
+        page_number=page_number,
+    )
+
+    return JsonResponse(
+        {
+            'ok': True,
+            'has_my_review': True,
+            'avg_rating': fragment['avg_rating'],
+            'review_count': fragment['review_count'],
+            'latest_updated': fragment['latest_updated'],
+            'reviews_html': fragment['reviews_html'],
+            'page': fragment['page_number'],
+            'stars': str(fragment['stars_filter'] or ''),
+        }
+    )
+
+
+@require_GET
+def movie_reviews_fragment(request, slug):
+    movie = get_object_or_404(Movie, slug=slug, is_active=True)
+
+    stars_filter = _parse_star_filter(request.GET)
+    page_number = _parse_positive_int(request.GET.get('page'), default=1)
+    fragment = _render_reviews_fragment(
+        movie,
+        request,
+        stars_filter=stars_filter,
+        page_number=page_number,
+    )
+
+    return JsonResponse(
+        {
+            'ok': True,
+            'avg_rating': fragment['avg_rating'],
+            'review_count': fragment['review_count'],
+            'latest_updated': fragment['latest_updated'],
+            'reviews_html': fragment['reviews_html'],
+            'page': fragment['page_number'],
+            'stars': str(fragment['stars_filter'] or ''),
+        }
+    )
+
+
+@login_required
+@require_POST
+def delete_movie_review(request, slug):
+    movie = get_object_or_404(Movie, slug=slug, is_active=True)
+
+    MovieReview.objects.filter(user=request.user, movie=movie).delete()
+
+    stars_filter = _parse_star_filter(request.POST)
+    page_number = _parse_positive_int(request.POST.get('page'), default=1)
+    fragment = _render_reviews_fragment(
+        movie,
+        request,
+        stars_filter=stars_filter,
+        page_number=page_number,
+    )
+
+    return JsonResponse(
+        {
+            'ok': True,
+            'has_my_review': False,
+            'avg_rating': fragment['avg_rating'],
+            'review_count': fragment['review_count'],
+            'latest_updated': fragment['latest_updated'],
+            'reviews_html': fragment['reviews_html'],
+            'page': fragment['page_number'],
+            'stars': str(fragment['stars_filter'] or ''),
+        }
+    )

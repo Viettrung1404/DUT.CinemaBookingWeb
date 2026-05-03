@@ -262,32 +262,11 @@ Dùng `--include-booked` nếu muốn xóa cả phim đó.
 Khuyến nghị chạy `--dry-run` trước để xem thống kê.
 
 ```bash
-# --- Xóa theo IDs cụ thể ---
-
-# Xem trước không ghi DB
-python manage.py delete_movies --ids 1 --dry-run
-python manage.py delete_movies --ids 1,2,3 --dry-run
-
-# Xóa phim (bỏ qua phim còn booking đang active)
 python manage.py delete_movies --ids 1,2,3
-
-# Xóa phim kể cả phim đã có booking (HELD / CONFIRMED)
 python manage.py delete_movies --ids 1,2,3 --include-booked
-
-# --strict: báo lỗi nếu bất kỳ ID nào không tồn tại
 python manage.py delete_movies --ids 1,2,3 --strict
-
-# --- Xóa toàn bộ phim (không truyền --ids) ---
-
-# Xem trước: sẽ xóa những phim nào (bỏ qua phim còn booking)
 python manage.py delete_movies --dry-run
-
-# Xóa tất cả phim không có booking active
 python manage.py delete_movies
-
-# Xóa tất cả phim kể cả phim đã được đặt
-python manage.py delete_movies --include-booked --dry-run
-python manage.py delete_movies --include-booked
 ```
 
 ### Tự expire booking giữ chỗ quá hạn

@@ -249,7 +249,7 @@
         <div class="absolute inset-0 bg-black/70" data-seat-viewer-close></div>
         <div class="relative h-full w-full overflow-y-auto">
             <div class="min-h-full flex items-center justify-center px-4 sm:px-6 lg:px-8 py-8">
-                <div class="w-full max-w-6xl bg-gray-900 border border-gray-800 rounded-2xl overflow-hidden shadow-2xl">
+                <div class="w-full max-w-3xl bg-gray-900 border border-gray-800 rounded-2xl overflow-hidden shadow-2xl">
                     <div class="flex items-center justify-between px-4 sm:px-5 py-4 border-b border-gray-800">
                         <div>
                             <h2 class="text-lg font-bold text-white">Góc nhìn thực tế</h2>
@@ -263,7 +263,7 @@
                         </button>
                     </div>
 
-                    <div class="p-4 sm:p-5 grid grid-cols-1 lg:grid-cols-3 gap-4">
+                    <div class="p-4 sm:p-5 grid grid-cols-1 gap-4">
                         <div class="lg:col-span-2">
                             <div id="seat-viewer-canvas"
                                 class="seat-viewer-canvas seat-viewer-grab w-full h-[340px] sm:h-[420px] lg:h-[520px] bg-gray-950 rounded-xl border border-gray-800 overflow-hidden">
@@ -271,11 +271,23 @@
                         </div>
 
                         <div class="space-y-4">
-                            <div class="bg-gray-950 border border-gray-800 rounded-xl p-4">
-                                <label for="seat-viewer-seat-select" class="text-xs text-gray-400 font-semibold">Chọn ghế</label>
-                                <select id="seat-viewer-seat-select"
-                                    class="mt-2 w-full bg-gray-900 border border-gray-800 rounded-lg px-3 py-2 text-sm text-gray-200 focus:outline-none focus:ring-2 focus:ring-amber-500">
-                                </select>
+                            <div class="bg-gray-950 border border-gray-800 rounded-xl p-4 flex flex-col justify-center items-center">
+                                <p class="text-xs text-gray-400 font-semibold">Chọn ghế</p>
+                                <div class="relative w-full">
+                                    <button type="button" id="open-seat-grid-popup"
+                                        class="mt-2 w-full text-sm bg-gray-900 hover:bg-gray-800 border border-gray-700 text-gray-200 px-3 py-2 rounded-md flex items-center justify-between"
+                                        aria-expanded="false" aria-controls="seat-grid-popup">
+                                        <span id="open-seat-grid-label">Ghế đang chọn</span>
+                                        <svg class="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
+                                        </svg>
+                                    </button>
+
+                                    <div id="seat-grid-popup"
+                                        class="hidden absolute left-0 mt-2 min-w-full max-h-[160px] overflow-auto cinema-scrollbar bg-gray-950 border border-gray-800 rounded-xl p-3 shadow-lg z-50"
+                                        role="dialog" aria-modal="false">
+                                    </div>
+                                </div>
                             </div>
 
                             <div class="bg-gray-950 border border-gray-800 rounded-xl p-4">
@@ -430,7 +442,8 @@
         const openBtn = document.getElementById('open-seat-viewer-btn');
         const closeBtn = document.getElementById('close-seat-viewer-btn');
         const canvasHost = document.getElementById('seat-viewer-canvas');
-        const seatSelect = document.getElementById('seat-viewer-seat-select');
+        const seatGridPopup = document.getElementById('seat-grid-popup');
+        const openSeatGridBtn = document.getElementById('open-seat-grid-popup');
         const seatTitleEl = document.getElementById('seat-viewer-seat-title');
         const ratingEl = document.getElementById('seat-viewer-rating');
         const metricsEl = document.getElementById('seat-viewer-metrics');
@@ -438,7 +451,7 @@
         const seatViewData = JSON.parse(document.getElementById('seat-view-data')?.textContent || '[]');
         const hallViewMeta = JSON.parse(document.getElementById('hall-view-meta-data')?.textContent || '{}');
 
-        if (!modal || !openBtn || !closeBtn || !canvasHost || !seatSelect) return;
+        if (!modal || !openBtn || !closeBtn || !canvasHost || !seatGridPopup) return;
         if (!Array.isArray(seatViewData) || seatViewData.length === 0) {
             openBtn.disabled = true;
             openBtn.classList.add('opacity-60', 'cursor-not-allowed');
@@ -547,22 +560,6 @@
             };
         }
 
-        // Build seat select options once
-        (function populateSeatSelect() {
-            const seats = seatViewData
-                .filter(s => !s.is_aisle && s.is_active !== false)
-                .slice()
-                .sort((a, b) => (a.grid_y - b.grid_y) || (a.grid_x - b.grid_x) || (a.id - b.id));
-
-            seatSelect.innerHTML = '';
-            for (const s of seats) {
-                const opt = document.createElement('option');
-                opt.value = String(s.id);
-                opt.textContent = `${s.name}${s.is_booked ? ' (Đã đặt)' : ''}`;
-                seatSelect.appendChild(opt);
-            }
-        })();
-
         const viewer = {
             initialized: false,
             running: false,
@@ -585,6 +582,134 @@
             lastX: 0,
             lastY: 0,
         };
+
+        const seatButtonById = new Map();
+
+        function updateSeatGridHighlight() {
+            const activeId = viewer.currentSeatId;
+            for (const [id, btn] of seatButtonById.entries()) {
+                if (activeId && id === activeId) {
+                    btn.classList.add('ring-2', 'ring-amber-500');
+                } else {
+                    btn.classList.remove('ring-2', 'ring-amber-500');
+                }
+            }
+        }
+
+        function renderSeatGrid() {
+            seatButtonById.clear();
+            seatGridPopup.innerHTML = '';
+
+            const byPos = new Map();
+            for (const s of seatViewData) {
+                if (!s || typeof s.grid_x !== 'number' || typeof s.grid_y !== 'number') continue;
+                byPos.set(`${s.grid_y},${s.grid_x}`, s);
+            }
+
+            const rowLabelByY = new Map();
+            for (const s of seatViewData) {
+                if (!s || typeof s.grid_y !== 'number') continue;
+                if (rowLabelByY.has(s.grid_y)) continue;
+                if (!s.is_aisle && s.row_label) rowLabelByY.set(s.grid_y, s.row_label);
+            }
+            for (const s of seatViewData) {
+                if (!s || typeof s.grid_y !== 'number') continue;
+                if (rowLabelByY.has(s.grid_y)) continue;
+                if (s.row_label) rowLabelByY.set(s.grid_y, s.row_label);
+            }
+
+            for (let y = grid.minY; y <= grid.maxY; y++) {
+                const row = document.createElement('div');
+                row.className = 'flex items-center gap-1.5 mb-1.5 md:justify-between';
+
+                const label = document.createElement('div');
+                label.className = 'w-6 text-center text-xs text-gray-500 font-semibold shrink-0';
+                label.textContent = rowLabelByY.get(y) || '';
+                row.appendChild(label);
+
+                for (let x = grid.minX; x <= grid.maxX; x++) {
+                    const s = byPos.get(`${y},${x}`);
+                    if (!s) {
+                        const empty = document.createElement('div');
+                        empty.className = 'w-6 h-6';
+                        row.appendChild(empty);
+                        continue;
+                    }
+
+                    if (s.is_aisle) {
+                        const aisle = document.createElement('div');
+                        aisle.className = 'w-4 h-6';
+                        row.appendChild(aisle);
+                        continue;
+                    }
+
+                    const btn = document.createElement('button');
+                    btn.type = 'button';
+                    btn.dataset.seatId = String(s.id);
+                    btn.textContent = String(s.seat_number ?? '');
+                    btn.title = `${s.name}${s.category ? ' — ' + s.category : ''}${s.is_booked ? ' — Đã đặt' : ''}`;
+                    btn.className = 'w-6 h-6 rounded-md text-xs leading-none font-bold flex items-center justify-center border transition select-none';
+
+                    if (s.is_booked) {
+                        btn.classList.add('bg-gray-800', 'border-gray-700', 'text-gray-600');
+                    } else {
+                        btn.classList.add('bg-gray-900', 'border-gray-700', 'text-gray-200', 'hover:border-amber-500', 'hover:text-amber-400');
+                        const c = typeof s.color === 'string' ? normalizeColor(s.color) : null;
+                        if (c) btn.style.borderColor = c;
+                    }
+
+                    btn.addEventListener('click', () => {
+                        setViewSeat(Number(s.id));
+                    });
+
+                    seatButtonById.set(Number(s.id), btn);
+                    row.appendChild(btn);
+                }
+
+                seatGridPopup.appendChild(row);
+            }
+
+            updateSeatGridHighlight();
+        }
+
+        function pickInitialSeatId() {
+            const selectedSet = window.__cinemaxSelectedIds instanceof Set ? window.__cinemaxSelectedIds : null;
+            if (selectedSet && selectedSet.size) {
+                for (const id of selectedSet) {
+                    const seat = seatById.get(Number(id));
+                    if (seat && !seat.is_aisle) return Number(id);
+                }
+            }
+
+            const seats = seatViewData
+                .filter(s => s && !s.is_aisle)
+                .slice()
+                .sort((a, b) => (a.grid_y - b.grid_y) || (a.grid_x - b.grid_x) || (a.id - b.id));
+            return seats.length ? Number(seats[0].id) : null;
+        }
+
+        renderSeatGrid();
+
+        // Toggle popup under the button and close on outside click
+        if (openSeatGridBtn && seatGridPopup) {
+            openSeatGridBtn.addEventListener('click', (e) => {
+                const isHidden = seatGridPopup.classList.toggle('hidden');
+                openSeatGridBtn.setAttribute('aria-expanded', String(!isHidden));
+                e.stopPropagation();
+            });
+
+            document.addEventListener('click', (e) => {
+                if (!seatGridPopup.contains(e.target) && !openSeatGridBtn.contains(e.target)) {
+                    seatGridPopup.classList.add('hidden');
+                    openSeatGridBtn.setAttribute('aria-expanded', 'false');
+                }
+            });
+
+            window.addEventListener('resize', () => {
+                seatGridPopup.classList.add('hidden');
+                openSeatGridBtn.setAttribute('aria-expanded', 'false');
+            });
+        }
 
         function initViewerIfNeeded() {
             if (viewer.initialized) return true;
@@ -677,7 +802,7 @@
                 seatGroup.add(cushion);
 
                 const back = new THREE.Mesh(seatBackGeo, mat);
-                back.position.set(0, 0.52, -0.18);
+                back.position.set(0, 0.52, 0.18);
                 seatGroup.add(back);
 
                 scene.add(seatGroup);
@@ -756,6 +881,9 @@
             const seat = seatById.get(Number(seatId));
             if (!seat) return;
 
+            viewer.currentSeatId = Number(seatId);
+            updateSeatGridHighlight();
+
             const evalResult = computeSeatEvaluation(seat);
             seatTitleEl.textContent = evalResult.metaLine;
             ratingEl.textContent = `${evalResult.label} — ${evalResult.score}/10. ${evalResult.note}`;
@@ -782,8 +910,6 @@
             viewer.yaw = clamp(viewer.baseYaw, viewer.yawMin, viewer.yawMax);
             viewer.pitch = clamp(viewer.basePitch, viewer.pitchMin, viewer.pitchMax);
             viewer.camera.rotation.set(viewer.pitch, viewer.yaw, 0, 'YXZ');
-
-            viewer.currentSeatId = Number(seatId);
         }
 
         function startRenderLoop() {
@@ -810,16 +936,7 @@
             modal.setAttribute('aria-hidden', 'false');
             document.body.classList.add('overflow-hidden');
 
-            // choose initial seat: selected seat (if any), else dropdown first option
-            const selectedSet = window.__cinemaxSelectedIds instanceof Set ? window.__cinemaxSelectedIds : null;
-            let initialSeatId = null;
-            if (selectedSet && selectedSet.size) {
-                initialSeatId = [...selectedSet][0];
-            } else {
-                initialSeatId = Number(seatSelect.value || seatSelect.options?.[0]?.value);
-            }
-            if (!initialSeatId) initialSeatId = Number(seatSelect.options?.[0]?.value);
-            if (initialSeatId) seatSelect.value = String(initialSeatId);
+            const initialSeatId = pickInitialSeatId();
 
             const ok = initViewerIfNeeded();
             updateViewerSize();
@@ -843,11 +960,6 @@
         closeBtn.addEventListener('click', closeModal);
         modal.querySelectorAll('[data-seat-viewer-close]').forEach(el => {
             el.addEventListener('click', closeModal);
-        });
-
-        seatSelect.addEventListener('change', () => {
-            const seatId = Number(seatSelect.value);
-            setViewSeat(seatId);
         });
 
         window.addEventListener('resize', () => {

@@ -8,6 +8,7 @@ from decimal import Decimal
 from datetime import timedelta
 from urllib.parse import parse_qs, urlparse
 
+from django.conf import settings
 from django.db import models
 from django.core.validators import MinValueValidator, MaxValueValidator
 from django.core.exceptions import ValidationError
@@ -265,6 +266,80 @@ class Movie(models.Model):
         if YOUTUBE_VIDEO_ID_RE.match(video_id):
             return video_id
         return None
+
+
+class MovieFavorite(models.Model):
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='movie_favorites',
+        verbose_name=_('Người dùng'),
+    )
+    movie = models.ForeignKey(
+        Movie,
+        on_delete=models.CASCADE,
+        related_name='favorites',
+        verbose_name=_('Phim'),
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = _('Phim yêu thích')
+        verbose_name_plural = _('Phim yêu thích')
+        ordering = ['-created_at']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['user', 'movie'],
+                name='unique_movie_favorite_user_movie',
+            ),
+        ]
+        indexes = [
+            models.Index(fields=['user', 'created_at']),
+            models.Index(fields=['movie', 'created_at']),
+        ]
+
+    def __str__(self):
+        return f"{self.user_id} ❤️ {self.movie_id}"
+
+
+class MovieReview(models.Model):
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='movie_reviews',
+        verbose_name=_('Người dùng'),
+    )
+    movie = models.ForeignKey(
+        Movie,
+        on_delete=models.CASCADE,
+        related_name='reviews',
+        verbose_name=_('Phim'),
+    )
+    rating = models.PositiveSmallIntegerField(
+        _('Số sao'),
+        validators=[MinValueValidator(1), MaxValueValidator(5)],
+    )
+    comment = models.TextField(_('Bình luận'), blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = _('Đánh giá phim')
+        verbose_name_plural = _('Đánh giá phim')
+        ordering = ['-created_at']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['user', 'movie'],
+                name='unique_movie_review_user_movie',
+            ),
+        ]
+        indexes = [
+            models.Index(fields=['movie', 'created_at']),
+            models.Index(fields=['movie', 'rating']),
+        ]
+
+    def __str__(self):
+        return f"{self.movie_id} — {self.user_id}: {self.rating}★"
 
 
 # ---------------------------------------------------------------------------

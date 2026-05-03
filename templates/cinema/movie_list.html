@@ -15,7 +15,8 @@
                 <input type="text" name="q" value="{{ search_q }}" placeholder="Tìm kiếm phim, đạo diễn, diễn viên..."
                     class="w-full pl-10 pr-4 py-3 bg-gray-800 border border-gray-700 rounded-xl text-white placeholder-gray-500 focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500 transition" />
             </div>
-            <select name="genre"
+                    <label for="genre-select" class="sr-only">Thể loại</label>
+                    <select id="genre-select" name="genre" aria-label="Thể loại" title="Thể loại"
                 class="px-4 py-3 bg-gray-800 border border-gray-700 rounded-xl text-gray-300 focus:outline-none focus:border-amber-500 transition">
                 <option value="">Tất cả thể loại</option>
                 {% for genre in genres %}
@@ -54,6 +55,23 @@
                 {% else %}
                 <div class="w-full h-full flex items-center justify-center text-4xl">🎬</div>
                 {% endif %}
+
+                <button type="button"
+                    class="absolute bottom-2 right-2 w-9 h-9 rounded-full bg-black/60 border border-gray-700/70 backdrop-blur flex items-center justify-center hover:border-amber-500/50 transition"
+                    title="Yêu thích"
+                    data-favorite-toggle
+                    data-favorite-url="{% url 'cinema:movie_toggle_favorite' movie.slug %}"
+                    data-login-url="{% url 'accounts:login' %}?next={{ request.get_full_path|urlencode }}"
+                    data-authenticated="{% if user.is_authenticated %}true{% else %}false{% endif %}"
+                    data-initial-favorite="{% if user.is_authenticated and movie.id in favorite_movie_ids %}true{% else %}false{% endif %}"
+                    aria-pressed="false">
+                    <svg data-favorite-icon class="w-5 h-5 {% if user.is_authenticated and movie.id in favorite_movie_ids %}text-red-400{% else %}text-gray-400{% endif %}"
+                        viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                        <path
+                            d="M12 21s-6.716-4.218-9.192-7.5C.93 11.18 1.134 7.8 3.05 5.743 4.962 3.69 8.03 3.3 10.358 5.2L12 6.524l1.642-1.323c2.328-1.9 5.396-1.51 7.308.543 1.916 2.057 2.12 5.437.242 7.757C18.716 16.782 12 21 12 21z" />
+                    </svg>
+                </button>
+
                 <div class="absolute top-2 right-2 flex flex-col gap-1">
                     <span
                         class="bg-black/70 backdrop-blur text-amber-400 text-xs font-bold px-2 py-0.5 rounded border border-amber-500/30">
@@ -105,4 +123,8 @@
     </div>
     {% endif %}
 </div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="/static/cinema/movie_interactions.js"></script>
 {% endblock %}

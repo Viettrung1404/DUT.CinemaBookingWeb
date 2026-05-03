@@ -1,0 +1,42 @@
+{% extends 'base.html' %}
+{% block title %}Phim yêu thích — CinemaX{% endblock %}
+
+{% block content %}
+<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
+    <div class="flex items-start justify-between gap-4 mb-8">
+        <div>
+            <h1 class="text-3xl font-bold text-white">❤️ Phim yêu thích</h1>
+            <p class="text-gray-400 text-sm mt-1">Danh sách phim bạn đã bấm tim.</p>
+        </div>
+        <a href="{% url 'cinema:movie_list' %}" class="text-amber-400 hover:text-amber-300 text-sm font-medium transition">← Quay lại danh sách phim</a>
+    </div>
+
+    {% if favorite_items %}
+    <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4">
+        {% for fav in favorite_items %}
+        <a href="{% url 'cinema:movie_detail' fav.movie.slug %}"
+            class="group bg-gray-900 border border-gray-800 rounded-xl overflow-hidden hover:border-amber-500/50 hover:-translate-y-1 hover:shadow-xl hover:shadow-amber-500/10 transition-all duration-300">
+            <div class="relative aspect-[2/3] overflow-hidden bg-gray-800">
+                {% if fav.movie.poster %}
+                <img src="{{ fav.movie.poster.url }}" alt="{{ fav.movie.title }}"
+                    class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
+                {% else %}
+                <div class="w-full h-full flex items-center justify-center text-4xl">🎬</div>
+                {% endif %}
+            </div>
+            <div class="p-3">
+                <h3 class="font-semibold text-white text-sm leading-tight line-clamp-2 group-hover:text-amber-400 transition mb-1">
+                    {{ fav.movie.title }}
+                </h3>
+                <p class="text-gray-500 text-xs">{{ fav.movie.genre }}</p>
+            </div>
+        </a>
+        {% endfor %}
+    </div>
+    {% else %}
+    <div class="bg-gray-900 border border-gray-800 rounded-2xl p-6 text-gray-400 text-sm">
+        Chưa có phim nào trong danh sách yêu thích. Hãy bấm nút tim ở trang phim.
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

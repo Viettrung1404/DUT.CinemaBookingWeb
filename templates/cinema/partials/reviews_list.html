@@ -1,0 +1,40 @@
+<div class="space-y-3">
+	{% for review in reviews_page_obj.object_list %}
+	{% include 'cinema/partials/review_item.html' with review=review star_range=star_range %}
+	{% empty %}
+	<p id="no-reviews" class="text-gray-400 text-sm">Chưa có đánh giá nào.</p>
+	{% endfor %}
+</div>
+
+{% if reviews_page_obj.paginator.num_pages > 1 %}
+<nav class="flex items-center justify-center gap-2 mt-5" aria-label="Phân trang bình luận" data-reviews-pagination>
+	{% if reviews_page_obj.has_previous %}
+	<a href="#" data-reviews-go-page="{{ reviews_page_obj.previous_page_number }}"
+		class="px-3 py-2 bg-gray-800 hover:bg-gray-700 text-gray-300 rounded-lg text-sm transition">← Trước</a>
+	{% else %}
+	<span class="px-3 py-2 bg-gray-900 text-gray-600 rounded-lg text-sm">← Trước</span>
+	{% endif %}
+
+	<div class="flex items-center gap-1">
+		{% for p in reviews_page_links %}
+		{% if p %}
+		{% if p == reviews_page_obj.number %}
+		<span class="min-w-[36px] text-center px-3 py-2 bg-amber-500 text-gray-900 font-bold rounded-lg text-sm">{{ p }}</span>
+		{% else %}
+		<a href="#" data-reviews-go-page="{{ p }}"
+			class="min-w-[36px] text-center px-3 py-2 bg-gray-800 hover:bg-gray-700 text-gray-300 rounded-lg text-sm transition">{{ p }}</a>
+		{% endif %}
+		{% else %}
+		<span class="px-2 text-gray-500">…</span>
+		{% endif %}
+		{% endfor %}
+	</div>
+
+	{% if reviews_page_obj.has_next %}
+	<a href="#" data-reviews-go-page="{{ reviews_page_obj.next_page_number }}"
+		class="px-3 py-2 bg-gray-800 hover:bg-gray-700 text-gray-300 rounded-lg text-sm transition">Sau →</a>
+	{% else %}
+	<span class="px-3 py-2 bg-gray-900 text-gray-600 rounded-lg text-sm">Sau →</span>
+	{% endif %}
+</nav>
+{% endif %}

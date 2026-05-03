@@ -5,7 +5,7 @@ Admin configuration for cinema app.
 from django.contrib import admin
 from django.utils.html import format_html
 from django.utils.translation import gettext_lazy as _
-from .models import Cinema, CinemaHall, Seat, SeatCategory, Movie, Showtime
+from .models import Cinema, CinemaHall, Seat, SeatCategory, Movie, Showtime, MovieFavorite, MovieReview
 
 
 class CinemaHallInline(admin.TabularInline):
@@ -129,3 +129,19 @@ class ShowtimeAdmin(admin.ModelAdmin):
         from bookings.models import Booking
         return obj.bookings.filter(status=Booking.Status.CONFIRMED).count()
     booking_count.short_description = 'Vé đã bán'
+
+
+@admin.register(MovieFavorite)
+class MovieFavoriteAdmin(admin.ModelAdmin):
+    list_display = ['user', 'movie', 'created_at']
+    list_filter = ['created_at']
+    search_fields = ['user__email', 'user__username', 'movie__title']
+    autocomplete_fields = ['user', 'movie']
+
+
+@admin.register(MovieReview)
+class MovieReviewAdmin(admin.ModelAdmin):
+    list_display = ['movie', 'user', 'rating', 'created_at', 'updated_at']
+    list_filter = ['rating', 'created_at']
+    search_fields = ['movie__title', 'user__email', 'user__username', 'comment']
+    autocomplete_fields = ['movie', 'user']
